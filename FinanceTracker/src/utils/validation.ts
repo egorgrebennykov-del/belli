@@ -12,9 +12,9 @@ export function validateLoginForm(values: {
   const errors: Partial<Record<'email' | 'password', string>> = {};
 
   if (!values.email.trim()) {
-    errors.email = 'Email is required.';
-  } else if (!EMAIL_REGEX.test(values.email.trim())) {
-    errors.email = 'Enter a valid email address.';
+    errors.email = 'Email or username is required.';
+  } else if (values.email.trim().length < 3) {
+    errors.email = 'Must be at least 3 characters.';
   }
 
   if (!values.password) {

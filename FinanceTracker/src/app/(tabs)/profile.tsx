@@ -9,14 +9,30 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BelliButton } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
+import { ALL_USER_ROLES, UserRole } from '@/services/nhost';
 import { fetchPrintifyShopStatus } from '@/services/printify';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
+
+function getRoleBadgeColor(role: UserRole, colors: ReturnType<typeof useBelliColors>) {
+  switch (role) {
+    case 'VIP':
+      return { bg: colors.warningTint, text: colors.gold, border: colors.gold };
+    case 'Admin':
+      return { bg: colors.dangerTint, text: colors.danger, border: colors.danger };
+    case 'Developer':
+      return { bg: colors.accentTint, text: colors.accent, border: colors.accent };
+    default:
+      return { bg: colors.surfaceMuted, text: colors.textSecondary, border: colors.border };
+  }
+}
 
 export default function ProfileScreen() {
   const colors = useBelliColors();
   const {
     user,
     isAuthenticated,
+    hasRole,
+    toggleUserRole,
     logout,
     updateAvatar,
     biometricsEnabled,
@@ -195,11 +211,40 @@ export default function ProfileScreen() {
           </Pressable>
 
           <Text style={[typography.screenTitle, { color: colors.text }]}>
-            {user?.displayName || 'Belli Member'}
+            {user?.displayName || 'Wavie Member'}
           </Text>
           <Text selectable style={[typography.body, { color: colors.textSecondary }]}>
             {user?.email}
           </Text>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              justifyContent: 'center',
+              gap: spacing.xs,
+              marginTop: 4,
+            }}>
+            {(user?.roles ?? ['User']).map((role) => {
+              const badge = getRoleBadgeColor(role, colors);
+              return (
+                <View
+                  key={role}
+                  style={{
+                    paddingHorizontal: spacing.sm + 4,
+                    paddingVertical: 4,
+                    borderRadius: radius.pill,
+                    backgroundColor: badge.bg,
+                    borderWidth: 1,
+                    borderColor: badge.border,
+                  }}>
+                  <Text style={[typography.micro, { color: badge.text }]}>
+                    {role === 'VIP' ? '★ VIP' : role}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
         </View>
 
         <View style={{ flexDirection: 'row', gap: spacing.md }}>
@@ -292,6 +337,52 @@ export default function ProfileScreen() {
             />
           </View>
         </View>
+
+        {(hasRole('Admin') || hasRole('Developer')) ? (
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderRadius: radius.lg,
+              borderWidth: 1,
+              borderColor: colors.border,
+              padding: spacing.md,
+              gap: spacing.sm,
+            }}>
+            <Text style={[typography.sectionTitle, { color: colors.text }]}>
+              Role Manager (Dev / Admin)
+            </Text>
+            <Text style={[typography.caption, { color: colors.textSecondary }]}>
+              Tap to toggle active statuses on your account:
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+              {ALL_USER_ROLES.map((role) => {
+                const active = hasRole(role);
+                const badge = getRoleBadgeColor(role, colors);
+                return (
+                  <Pressable
+                    key={role}
+                    onPress={() => toggleUserRole(role)}
+                    style={{
+                      paddingHorizontal: spacing.md,
+                      paddingVertical: spacing.xs + 3,
+                      borderRadius: radius.pill,
+                      backgroundColor: active ? badge.bg : colors.surfaceElevated,
+                      borderWidth: 1,
+                      borderColor: active ? badge.border : colors.border,
+                    }}>
+                    <Text
+                      style={[
+                        typography.caption,
+                        { color: active ? badge.text : colors.textMuted, fontWeight: '700' },
+                      ]}>
+                      {active ? `✓ ${role}` : role}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
 
         <BelliButton title="Sign Out" variant="danger" onPress={logout} />
       </ScrollView>

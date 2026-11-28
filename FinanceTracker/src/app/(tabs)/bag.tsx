@@ -5,18 +5,23 @@ import { Link } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliButton, BelliStateView } from '@/components/belli-ui';
+import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 
 export default function BagScreen() {
   const colors = useBelliColors();
+  const { hasRole } = useAuth();
   const { bag, bagSubtotal, updateBagQuantity, clearBag, favoriteIds } = useBag();
   const [orderPlaced, setOrderPlaced] = useState(false);
 
+  const isVip = hasRole('VIP');
+  const finalTotal = isVip ? bagSubtotal * 0.85 : bagSubtotal;
+
   const handleCheckout = () => {
     Alert.alert(
-      'Confirm Belli Order',
-      `Place boutique order for $${bagSubtotal.toFixed(2)}?`,
+      'Confirm Wavie Order',
+      `Place hoodie order for $${finalTotal.toFixed(2)}${isVip ? ' (VIP 15% off applied)' : ''}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -157,13 +162,23 @@ export default function BagScreen() {
               borderTopColor: colors.border,
               gap: spacing.sm,
             }}>
+            {isVip ? (
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                  ★ VIP Status Discount (15%)
+                </Text>
+                <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                  −${(bagSubtotal * 0.15).toFixed(2)}
+                </Text>
+              </View>
+            ) : null}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={[typography.body, { color: colors.textSecondary }]}>Subtotal</Text>
+              <Text style={[typography.body, { color: colors.textSecondary }]}>Total</Text>
               <Text style={[typography.sectionTitle, { color: colors.text }]}>
-                ${bagSubtotal.toFixed(2)}
+                ${finalTotal.toFixed(2)}
               </Text>
             </View>
-            <BelliButton title="Complete Boutique Order" onPress={handleCheckout} />
+            <BelliButton title="Complete Hoodie Order" onPress={handleCheckout} />
           </View>
         </>
       )}

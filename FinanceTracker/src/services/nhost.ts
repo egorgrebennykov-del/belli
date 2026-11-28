@@ -13,11 +13,16 @@ export const NHOST_GRAPHQL_URL =
   process.env.EXPO_PUBLIC_NHOST_GRAPHQL_URL ||
   `https://${SUBDOMAIN}.graphql.${REGION}.nhost.run/v1`;
 
+export type UserRole = 'VIP' | 'Admin' | 'Developer' | 'User';
+
+export const ALL_USER_ROLES: UserRole[] = ['VIP', 'Admin', 'Developer', 'User'];
+
 export interface NhostUser {
   id: string;
   email: string;
   displayName: string;
   avatarUrl?: string;
+  roles: UserRole[];
 }
 
 export interface NhostSession {
@@ -98,6 +103,7 @@ export async function nhostSignIn(email: string, password: string): Promise<Nhos
       email: data.session.user.email,
       displayName: data.session.user.displayName || data.session.user.email.split('@')[0],
       avatarUrl: data.session.user.avatarUrl,
+      roles: ['User'],
     },
   };
 }
@@ -131,6 +137,7 @@ export async function nhostSignUp(input: {
         email: data.session.user.email,
         displayName: data.session.user.displayName || input.displayName.trim(),
         avatarUrl: data.session.user.avatarUrl,
+        roles: ['User'],
       },
     },
   };
@@ -151,6 +158,7 @@ export async function nhostRefreshSession(refreshToken: string): Promise<NhostSe
       email: data.user.email,
       displayName: data.user.displayName || data.user.email.split('@')[0],
       avatarUrl: data.user.avatarUrl,
+      roles: ['User'],
     },
   };
 }

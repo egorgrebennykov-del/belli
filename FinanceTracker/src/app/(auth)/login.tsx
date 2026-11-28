@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliButton, BelliInput } from '@/components/belli-ui';
@@ -11,6 +11,7 @@ import { validateLoginForm } from '@/utils/validation';
 
 export default function LoginScreen() {
   const colors = useBelliColors();
+  const router = useRouter();
   const { login } = useAuth();
 
   const [email, setEmail] = useState('');
@@ -28,6 +29,7 @@ export default function LoginScreen() {
     setSubmitting(true);
     try {
       await login(email, password);
+      router.replace('/(tabs)');
     } catch (err) {
       setServerError(
         err instanceof Error ? err.message : 'Unable to sign in. Please check your credentials.'
@@ -35,6 +37,13 @@ export default function LoginScreen() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const fillTestVip = () => {
+    setEmail('test_vip_1');
+    setPassword('test_vip_1');
+    setFieldErrors({});
+    setServerError(null);
   };
 
   return (
@@ -95,9 +104,8 @@ export default function LoginScreen() {
             ) : null}
 
             <BelliInput
-              label="Email Address"
-              placeholder="name@belli.style"
-              keyboardType="email-address"
+              label="Email or Username"
+              placeholder="test_vip_1 or name@wavie.store"
               autoCapitalize="none"
               autoCorrect={false}
               value={email}
@@ -121,6 +129,20 @@ export default function LoginScreen() {
             />
 
             <BelliButton title="Sign In to Wavie" onPress={handleLogin} loading={submitting} />
+
+            <Pressable
+              onPress={fillTestVip}
+              style={{
+                alignSelf: 'center',
+                paddingVertical: spacing.xs + 2,
+                paddingHorizontal: spacing.md,
+                borderRadius: radius.pill,
+                backgroundColor: colors.accentTint,
+              }}>
+              <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                ★ Quick Fill: test_vip_1 (VIP + Developer)
+              </Text>
+            </Pressable>
 
             <Link href="/(tabs)" asChild>
               <BelliButton title="← Browse Hoodies as Guest" variant="ghost" onPress={() => {}} />

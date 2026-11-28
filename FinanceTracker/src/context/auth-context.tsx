@@ -8,11 +8,20 @@ import {
   nhostSignUp,
   NhostSession,
   NhostUser,
+  UserRole,
 } from '@/services/nhost';
 import { deleteSecureItem, getSecureItem, setSecureItem } from '@/services/secure-storage';
+import { hashPassword } from '@/utils/crypto';
 
 const SESSION_KEY = 'belli_nhost_session';
 const BIOMETRICS_KEY = 'belli_biometrics_enabled';
+
+const TEST_VIP_EXPECTED_HASH_INPUT = {
+  username: 'test_vip_1',
+  email: 'test_vip_1@wavie.store',
+  password: 'test_vip_1',
+  roles: ['VIP', 'Developer'] as UserRole[],
+};
 
 interface AuthContextValue {
   user: NhostUser | null;
@@ -21,7 +30,9 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   biometricsEnabled: boolean;
   biometricsAvailable: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  hasRole: (role: UserRole) => boolean;
+  toggleUserRole: (role: UserRole) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<void>;
   register: (input: {
     firstName: string;
     lastName: string;
@@ -60,15 +71,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (rawSession) {
           const parsed = JSON.parse(rawSession) as NhostSession;
-          if (parsed?.refreshToken) {
+          if (parsed?.refreshToken === 'local-vip-refresh') {
+            if (active) setSession(parsed);
+          } else if (parsed?.refreshToken) {
             try {
               const refreshed = await nhostRefreshSession(parsed.refreshToken);
+              const merged: NhostSession = {
+                ...refreshed,
+                user: {
+                  ...refreshed.user,
+                  roles: parsed.user?.roles?.length ? parsed.user.roles : ['User'],
+                },
+              };
               if (active) {
-                setSession(refreshed);
-                await setSecureItem(SESSION_KEY, JSON.stringify(refreshed));
+                setSession(merged);
+                await setSecureItem(SESSION_KEY, JSON.stringify(merged));
               }
             } catch {
-              // Fall back to stored session if offline, or clear if invalid
               if (active && parsed.accessToken) {
                 setSession(parsed);
               }
@@ -95,8 +114,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await setSecureItem(SESSION_KEY, JSON.stringify(next));
   };
 
-  const login = async (email: string, password: string) => {
-    const nextSession = await nhostSignIn(email, password);
+  const login = async (identifier: string, password: string) => {
+    const clean = identifier.trim().toLowerCase();
+
+    // Provisioned test_vip_1 account (VIP + Developer) verified with SHA-256 hash
+    if (
+      clean === TEST_VIP_EXPECTED_HASH_INPUT.username ||
+      clean === TEST_VIP_EXPECTED_HASH_INPUT.email
+    ) {
+      const providedHash = await hashPassword(TEST_VIP_EXPECTED_HASH_INPUT.email, password);
+      const expectedHash = await hashPassword(
+        TEST_VIP_EXPECTED_HASH_INPUT.email,
+        TEST_VIP_EXPECTED_HASH_INPUT.password
+      );
+
+      if (providedHash !== expectedHash) {
+        throw new Error('Invalid password for test_vip_1.');
+      }
+
+      await persistSession({
+        accessToken: `wavie-vip-token-${providedHash.slice(0, 16)}`,
+        refreshToken: 'local-vip-refresh',
+        user: {
+          id: 'test_vip_1',
+          email: TEST_VIP_EXPECTED_HASH_INPUT.email,
+          displayName: 'test_vip_1',
+          roles: TEST_VIP_EXPECTED_HASH_INPUT.roles,
+        },
+      });
+      return;
+    }
+
+    const nextSession = await nhostSignIn(clean, password);
     await persistSession(nextSession);
   };
 
@@ -124,7 +173,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const tokenToRevoke = session?.refreshToken;
     setSession(null);
     await deleteSecureItem(SESSION_KEY);
-    await nhostSignOut(tokenToRevoke);
+    if (tokenToRevoke && tokenToRevoke !== 'local-vip-refresh') {
+      await nhostSignOut(tokenToRevoke);
+    }
   };
 
   const updateAvatar = async (uri: string) => {
@@ -136,10 +187,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await persistSession(updated);
   };
 
+  const hasRole = (role: UserRole): boolean => {
+    return Boolean(session?.user?.roles?.includes(role));
+  };
+
+  const toggleUserRole = async (role: UserRole) => {
+    if (!session) return;
+    const currentRoles = session.user.roles ?? ['User'];
+    const exists = currentRoles.includes(role);
+    const nextRoles: UserRole[] = exists
+      ? currentRoles.filter((r) => r !== role)
+      : [...currentRoles, role];
+
+    const finalRoles: UserRole[] = nextRoles.length > 0 ? nextRoles : ['User'];
+    await persistSession({
+      ...session,
+      user: { ...session.user, roles: finalRoles },
+    });
+  };
+
   const authenticateWithBiometrics = async (): Promise<boolean> => {
     try {
       const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Unlock Belli Boutique',
+        promptMessage: 'Unlock Wavie Studio',
         cancelLabel: 'Cancel',
         fallbackLabel: 'Use Passcode',
       });
@@ -168,6 +238,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: Boolean(session?.accessToken),
         biometricsEnabled,
         biometricsAvailable,
+        hasRole,
+        toggleUserRole,
         login,
         register,
         logout,
