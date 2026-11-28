@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
+import * as WebBrowser from 'expo-web-browser';
 import { Link, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { BelliButton, BelliStateView } from '@/components/belli-ui';
@@ -19,7 +20,9 @@ export default function ProductDetailsScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { accessToken, isAuthenticated, biometricsEnabled, authenticateWithBiometrics } = useAuth();
+  const { accessToken, isAuthenticated, hasRole, biometricsEnabled, authenticateWithBiometrics } =
+    useAuth();
+  const isPrivileged = hasRole('VIP') || hasRole('Admin') || hasRole('Developer');
   const { favoriteIds, toggleFavorite, addToBag } = useBag();
 
   const [selectedSize, setSelectedSize] = useState<string>('M');
@@ -99,6 +102,18 @@ export default function ProductDetailsScreen() {
   }
 
   const isFavorite = favoriteIds.includes(product.id);
+
+  const supplierUrl = product.id.startsWith('printify-')
+    ? `https://printify.com/app/store/products/${product.id.replace(/^printify-/, '')}`
+    : 'https://printify.com/app/products/92/awdis/unisex-college-hoodie';
+
+  const handleOpenSupplier = async () => {
+    if (process.env.EXPO_OS === 'web') {
+      await Linking.openURL(supplierUrl);
+      return;
+    }
+    await WebBrowser.openBrowserAsync(supplierUrl);
+  };
 
   return (
     <>
@@ -185,7 +200,19 @@ export default function ProductDetailsScreen() {
             <View style={{ flexDirection: 'row', gap: spacing.sm }}>
               {SIZES.map((size) => {
                 const active = selectedSize === size;
-                return (
+                const supplierUrl = product.id.startsWith('printify-')
+    ? `https://printify.com/app/store/products/${product.id.replace(/^printify-/, '')}`
+    : 'https://printify.com/app/products/92/awdis/unisex-college-hoodie';
+
+  const handleOpenSupplier = async () => {
+    if (process.env.EXPO_OS === 'web') {
+      await Linking.openURL(supplierUrl);
+      return;
+    }
+    await WebBrowser.openBrowserAsync(supplierUrl);
+  };
+
+  return (
                   <Pressable
                     key={size}
                     onPress={() => setSelectedSize(size)}
@@ -224,6 +251,14 @@ export default function ProductDetailsScreen() {
               Alert.alert('Added to Bag ✦', `${product.title} (${selectedSize}) is in your bag.`);
             }}
           />
+
+          {isPrivileged ? (
+            <BelliButton
+              title="↗ Open on Supplier Site (Printify)"
+              variant="secondary"
+              onPress={handleOpenSupplier}
+            />
+          ) : null}
 
           {isAuthenticated ? (
             <View style={{ flexDirection: 'row', gap: spacing.sm }}>
