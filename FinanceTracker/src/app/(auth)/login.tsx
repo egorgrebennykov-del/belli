@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BelliButton, BelliInput } from '@/components/belli-ui';
+import { BelliButton, BelliInput, BelliPasswordInput, type TextInputHandle } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 import { validateLoginForm } from '@/utils/validation';
@@ -13,6 +13,7 @@ export default function LoginScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const { login } = useAuth();
+  const passwordRef = useRef<TextInputHandle>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,6 +22,7 @@ export default function LoginScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const handleLogin = async () => {
+    if (submitting) return;
     setServerError(null);
     const result = validateLoginForm({ email, password });
     setFieldErrors(result.errors);
@@ -57,20 +59,18 @@ export default function LoginScreen() {
             justifyContent: 'center',
             padding: spacing.lg,
             gap: spacing.lg,
+            width: '100%',
+            maxWidth: 460,
+            alignSelf: 'center',
           }}
           keyboardShouldPersistTaps="handled">
-          <View style={{ alignItems: 'center', gap: spacing.sm }}>
+          <View style={{ alignItems: 'center', gap: spacing.xs }}>
             <Image
               source={require('../../../assets/images/wavie-logo.png')}
-              style={{ width: '90%', maxWidth: 300, height: 220 }}
+              style={{ width: 200, height: 190 }}
               contentFit="contain"
             />
-            <Text style={[typography.micro, { color: colors.accent }]}>
-              ✦ HEAVYWEIGHT HOODIE STORE ✦
-            </Text>
-            <Text style={[typography.body, { color: colors.textSecondary, textAlign: 'center' }]}>
-              Sign in with your Nhost account to shop drops and manage Wavie hoodies.
-            </Text>
+            <Text style={[typography.micro, { color: colors.accent }]}>✦ HOODIE STORE ✦</Text>
           </View>
 
           <View
@@ -82,13 +82,13 @@ export default function LoginScreen() {
               borderColor: colors.border,
               padding: spacing.lg,
               gap: spacing.md,
-              shadowColor: colors.shadow,
-              shadowOffset: { width: 0, height: 8 },
-              shadowOpacity: 0.08,
-              shadowRadius: 20,
-              elevation: 2,
             }}>
-            <Text style={[typography.screenTitle, { color: colors.text }]}>Welcome back</Text>
+            <View style={{ gap: 2 }}>
+              <Text style={[typography.screenTitle, { color: colors.text }]}>Welcome back</Text>
+              <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                Sign in to track orders, save designs and get member perks.
+              </Text>
+            </View>
 
             {serverError ? (
               <View
@@ -104,10 +104,14 @@ export default function LoginScreen() {
             ) : null}
 
             <BelliInput
-              label="Email or Username"
-              placeholder="test_vip_1 or name@wavie.store"
+              label="Email or username"
+              placeholder="name@wavie.store"
               autoCapitalize="none"
               autoCorrect={false}
+              autoComplete="email"
+              textContentType="username"
+              returnKeyType="next"
+              onSubmitEditing={() => passwordRef.current?.focus()}
               value={email}
               onChangeText={(text) => {
                 setEmail(text);
@@ -116,10 +120,14 @@ export default function LoginScreen() {
               error={fieldErrors.email}
             />
 
-            <BelliInput
-              label="Password (min 9 chars)"
-              placeholder="Enter your password"
-              secureTextEntry
+            <BelliPasswordInput
+              ref={passwordRef}
+              label="Password"
+              placeholder="At least 9 characters"
+              autoComplete="current-password"
+              textContentType="password"
+              returnKeyType="go"
+              onSubmitEditing={handleLogin}
               value={password}
               onChangeText={(text) => {
                 setPassword(text);
@@ -128,35 +136,40 @@ export default function LoginScreen() {
               error={fieldErrors.password}
             />
 
-            <BelliButton title="Sign In to Wavie" onPress={handleLogin} loading={submitting} />
+            <BelliButton title="Sign In" onPress={handleLogin} loading={submitting} />
 
-            <Pressable
-              onPress={fillTestVip}
-              style={{
-                alignSelf: 'center',
-                paddingVertical: spacing.xs + 2,
-                paddingHorizontal: spacing.md,
-                borderRadius: radius.pill,
-                backgroundColor: colors.accentTint,
-              }}>
-              <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
-                ★ Quick Fill: test_vip_1 (VIP + Developer)
-              </Text>
-            </Pressable>
-
-            <Link href="/(tabs)" asChild>
-              <BelliButton title="← Browse Hoodies as Guest" variant="ghost" onPress={() => {}} />
-            </Link>
+            {__DEV__ ? (
+              <Pressable
+                onPress={fillTestVip}
+                style={{
+                  alignSelf: 'center',
+                  paddingVertical: spacing.xs + 2,
+                  paddingHorizontal: spacing.md,
+                  borderRadius: radius.pill,
+                  backgroundColor: colors.accentTint,
+                }}>
+                <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                  ★ Dev: fill test_vip_1
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
 
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: spacing.xs }}>
-            <Text style={[typography.body, { color: colors.textSecondary }]}>
-              New to Belli?
-            </Text>
-            <Link href="/(auth)/register" asChild>
-              <Pressable>
-                <Text style={[typography.body, { color: colors.accent, fontWeight: '700' }]}>
-                  Create Account
+          <View style={{ gap: spacing.sm, alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+              <Text style={[typography.body, { color: colors.textSecondary }]}>New to Wavie?</Text>
+              <Link href="/(auth)/register" replace asChild>
+                <Pressable hitSlop={8}>
+                  <Text style={[typography.body, { color: colors.accent, fontWeight: '700' }]}>
+                    Create account
+                  </Text>
+                </Pressable>
+              </Link>
+            </View>
+            <Link href="/(tabs)" asChild>
+              <Pressable hitSlop={8}>
+                <Text style={[typography.caption, { color: colors.textMuted }]}>
+                  Continue as guest →
                 </Text>
               </Pressable>
             </Link>

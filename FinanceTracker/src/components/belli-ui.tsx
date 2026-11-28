@@ -91,10 +91,12 @@ export function BelliButton({
 export function BelliInput({
   label,
   error,
+  ref,
   ...props
 }: TextInputProps & {
   label: string;
   error?: string;
+  ref?: React.Ref<TextInputHandle>;
 }) {
   const colors = useBelliColors();
 
@@ -104,6 +106,7 @@ export function BelliInput({
         {label}
       </Text>
       <TextInput
+        ref={ref}
         placeholderTextColor={colors.textMuted}
         {...props}
         style={[
@@ -122,6 +125,66 @@ export function BelliInput({
           props.style,
         ]}
       />
+      {error ? (
+        <Text style={[typography.caption, { color: colors.danger }]}>{error}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function BelliPasswordInput({
+  label,
+  error,
+  ref,
+  ...props
+}: Omit<TextInputProps, 'secureTextEntry'> & {
+  label: string;
+  error?: string;
+  ref?: React.Ref<TextInputHandle>;
+}) {
+  const colors = useBelliColors();
+  const [visible, setVisible] = React.useState(false);
+
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+        {label}
+      </Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          minHeight: 48,
+          borderRadius: radius.md,
+          borderCurve: 'continuous',
+          backgroundColor: colors.surface,
+          borderWidth: 1,
+          borderColor: error ? colors.danger : colors.border,
+          paddingLeft: spacing.md,
+        }}>
+        <TextInput
+          ref={ref}
+          placeholderTextColor={colors.textMuted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          {...props}
+          secureTextEntry={!visible}
+          style={[
+            { flex: 1, paddingVertical: spacing.sm + 2, color: colors.text, fontSize: 15 },
+            props.style,
+          ]}
+        />
+        <Pressable
+          onPress={() => setVisible((v) => !v)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+          style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
+          <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+            {visible ? 'Hide' : 'Show'}
+          </Text>
+        </Pressable>
+      </View>
       {error ? (
         <Text style={[typography.caption, { color: colors.danger }]}>{error}</Text>
       ) : null}
@@ -186,3 +249,7 @@ export function BelliStateView({
     </View>
   );
 }
+
+
+export type TextInputHandle = React.ComponentRef<typeof TextInput>;
+

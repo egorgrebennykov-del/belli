@@ -26,13 +26,26 @@ export function validateLoginForm(values: {
   return { isValid: Object.keys(errors).length === 0, errors };
 }
 
+export function getPasswordStrength(password: string): { score: 0 | 1 | 2 | 3; label: string } {
+  if (!password) return { score: 0, label: '' };
+  let score = 0;
+  if (password.length >= 9) score++;
+  if (/[A-Za-z]/.test(password) && /\d/.test(password)) score++;
+  if (password.length >= 12 && /[^A-Za-z0-9]/.test(password)) score++;
+  const labels = ['Too weak', 'Weak', 'Good', 'Strong'] as const;
+  return { score: score as 0 | 1 | 2 | 3, label: labels[score] };
+}
+
 export function validateRegisterForm(values: {
   firstName: string;
   lastName: string;
   email: string;
   password: string;
-}): ValidationResult<'firstName' | 'lastName' | 'email' | 'password'> {
-  const errors: Partial<Record<'firstName' | 'lastName' | 'email' | 'password', string>> = {};
+  confirmPassword: string;
+}): ValidationResult<'firstName' | 'lastName' | 'email' | 'password' | 'confirmPassword'> {
+  const errors: Partial<
+    Record<'firstName' | 'lastName' | 'email' | 'password' | 'confirmPassword', string>
+  > = {};
 
   if (!values.firstName.trim()) {
     errors.firstName = 'First name is required.';
@@ -55,6 +68,12 @@ export function validateRegisterForm(values: {
     errors.password = 'Password must be at least 9 characters (Nhost policy).';
   } else if (!/[A-Za-z]/.test(values.password) || !/\d/.test(values.password)) {
     errors.password = 'Password must include at least one letter and one number.';
+  }
+
+  if (!values.confirmPassword) {
+    errors.confirmPassword = 'Please repeat your password.';
+  } else if (values.confirmPassword !== values.password) {
+    errors.confirmPassword = 'Passwords do not match.';
   }
 
   return { isValid: Object.keys(errors).length === 0, errors };
