@@ -28,6 +28,13 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="studio"
+        options={{
+          title: 'Design',
+          tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 18 }}>✎</Text>,
+        }}
+      />
+      <Tabs.Screen
         name="bag"
         options={{
           title: 'Bag',

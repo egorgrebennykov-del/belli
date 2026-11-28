@@ -73,3 +73,47 @@ export async function deletePrintifyProduct(id: string): Promise<void> {
     throw new Error(data?.error || `Printify delete failed (${res.status})`);
   }
 }
+
+export interface StudioColorOption {
+  name: string;
+  hex: string;
+  variants: Record<string, number>;
+}
+
+export interface PrintifyStudioOptions {
+  blueprintId: number;
+  providerId: number;
+  colors: StudioColorOption[];
+}
+
+export async function fetchPrintifyStudioOptions(): Promise<PrintifyStudioOptions> {
+  const res = await fetch('/api/printify/studio', { cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Failed to load Printify studio options (${res.status})`);
+  }
+  return data as PrintifyStudioOptions;
+}
+
+export async function createCustomPrintifyHoodie(input: {
+  title: string;
+  color: string;
+  size: string;
+  position: 'front' | 'back';
+  scale: number;
+  price: number;
+  variantIds: number[];
+  imageUrl?: string;
+  imageBase64?: string;
+}): Promise<BoutiqueProduct> {
+  const res = await fetch('/api/printify/studio', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.product) {
+    throw new Error(data?.error || `Failed to sync custom hoodie (${res.status})`);
+  }
+  return data.product as BoutiqueProduct;
+}
