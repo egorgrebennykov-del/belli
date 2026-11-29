@@ -326,7 +326,7 @@ export default function CustomHoodieStudioScreen() {
         throw new Error(data?.error || 'AI generation failed');
       }
       setArtBase64(undefined);
-      setArtUrl(data.artworkUrl);
+      setArtUrl(data.artworkUrl ?? null);
       applyHex(data.primaryHex);
       setPatternAccentHex(data.secondaryHex);
       setPattern(data.pattern || 'aurora');
