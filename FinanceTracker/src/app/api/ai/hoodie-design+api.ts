@@ -40,54 +40,137 @@ function hslToHex(h: number, s: number, l: number): string {
   return rgbToHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
 }
 
-// High-resolution, zero-rate-limit graphic artworks compatible with Printify image upload
-const CURATED_AI_ARTWORKS: Record<string, string[]> = {
-  fire: [
-    'https://images.unsplash.com/photo-1541701494587-cb58502866ab?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1557672172-298e090bd0f1?auto=format&fit=crop&w=700&q=80',
-  ],
-  cyber: [
-    'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=700&q=80',
-  ],
-  ocean: [
-    'https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=700&q=80',
-  ],
-  forest: [
-    'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=700&q=80',
-  ],
-  gold: [
-    'https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=700&q=80',
-  ],
-  pink: [
-    'https://images.unsplash.com/photo-1558591710-4b4a1ae0f04d?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=700&q=80',
-  ],
-  minimal: [
-    'https://images.unsplash.com/photo-1507608616759-54f48f0af0ee?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=700&q=80',
-  ],
-};
+const RU_TO_EN_MAP: Array<[RegExp, string]> = [
+  [/дракон[а-я]*/gi, 'dragon'],
+  [/самура[йяюе]+/gi, 'samurai'],
+  [/киберпанк[а-я]*/gi, 'cyberpunk'],
+  [/неон[а-я]*/gi, 'neon'],
+  [/кот[а-я]*|кошк[а-я]*/gi, 'cat'],
+  [/волк[а-я]*/gi, 'wolf'],
+  [/тигр[а-я]*/gi, 'tiger'],
+  [/лев|льв[а-я]*/gi, 'lion'],
+  [/зме[яию]+/gi, 'snake'],
+  [/череп[а-я]*/gi, 'skull'],
+  [/скелет[а-я]*/gi, 'skeleton'],
+  [/огон[ь]|огнен[а-я]*|плам[яени]+/gi, 'fire flame'],
+  [/вод[аыу]|океан[а-я]*|волн[а-я]*/gi, 'ocean wave'],
+  [/космос[а-я]*|галактик[а-я]*|звезд[а-я]*/gi, 'space galaxy stars'],
+  [/аниме/gi, 'anime'],
+  [/робот[а-я]*/gi, 'robot mecha'],
+  [/машин[а-я]*|авто|спорткар[а-я]*/gi, 'sports car'],
+  [/цвет[ыок]+|роз[аыу]|сакур[а-я]*/gi, 'cherry blossom flower'],
+  [/гор[аы]|лес[а-я]*|природ[а-я]*/gi, 'mountain forest'],
+  [/молни[яию]+|гроз[аы]/gi, 'lightning'],
+  [/ангел[а-я]*/gi, 'angel wings'],
+  [/демон[а-я]*/gi, 'demon'],
+  [/солнц[еа]|закат[а-я]*/gi, 'sunset sun'],
+  [/лун[аыу]/gi, 'moon'],
+  [/золо[т][а-я]*/gi, 'golden'],
+  [/красн[а-я]*/gi, 'red'],
+  [/син[ийяею]+|голуб[а-я]*/gi, 'blue'],
+  [/зелен[а-я]*/gi, 'green'],
+  [/фиолетов[а-я]*/gi, 'purple'],
+  [/розов[а-я]*/gi, 'pink'],
+  [/черн[а-я]*|темн[а-я]*/gi, 'dark black'],
+  [/бел[а-я]*/gi, 'white'],
+];
 
-function analyzePromptMood(prompt: string): {
+async function translatePromptToEnglish(prompt: string): Promise<string> {
+  let text = prompt.trim();
+  for (const [regex, en] of RU_TO_EN_MAP) {
+    text = text.replace(regex, en);
+  }
+  // If Cyrillic characters still remain, translate via MyMemory free API
+  if (/[а-яА-ЯёЁ]/.test(text)) {
+    try {
+      const res = await fetch(
+        `https://api.mymemory.translated.net/get?q=${encodeURIComponent(prompt)}&langpair=ru|en`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { responseData?: { translatedText?: string } };
+        if (data?.responseData?.translatedText) {
+          return data.responseData.translatedText;
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return text.replace(/[а-яА-ЯёЁ]+/g, '').trim() || 'dragon';
+}
+
+interface OpenverseResult {
+  title?: string;
+  url?: string;
+  thumbnail?: string;
+}
+
+async function searchArtworkBySubject(englishQuery: string, seed: number): Promise<{
+  imageUrl: string;
+  imageBase64?: string;
+}> {
+  const cleanQuery = englishQuery
+    .replace(/\b(hoodie|shirt|print|draw|generate|make|create)\b/gi, '')
+    .trim();
+  const searchQ = `${cleanQuery || 'dragon'} illustration art`;
+
+  try {
+    const res = await fetch(
+      `https://api.openverse.org/v1/images/?q=${encodeURIComponent(
+        searchQ
+      )}&extension=jpg,png&page_size=12`
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { results?: OpenverseResult[] };
+      const results = (data.results ?? []).filter((r) => r.thumbnail || r.url);
+      if (results.length > 0) {
+        const picked = results[seed % results.length];
+        const targetUrl = picked.thumbnail || picked.url!;
+        // Fetch image bytes on server so browser & Printify have base64 with zero CORS/404 issues
+        try {
+          const imgRes = await fetch(targetUrl);
+          if (imgRes.ok) {
+            const buf = await imgRes.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            let binary = '';
+            for (let i = 0; i < bytes.length; i++) {
+              binary += String.fromCharCode(bytes[i]);
+            }
+            const base64 = btoa(binary);
+            return {
+              imageUrl: `data:image/jpeg;base64,${base64}`,
+              imageBase64: base64,
+            };
+          }
+        } catch {
+          return { imageUrl: targetUrl };
+        }
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  return {
+    imageUrl:
+      'https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?auto=format&fit=crop&w=700&q=80',
+  };
+}
+
+function analyzePromptMood(prompt: string, englishQuery: string): {
   primaryHex: string;
   secondaryHex: string;
   contrastHex: string;
   pattern: 'solid' | 'aurora' | 'grid' | 'speckle' | 'acid';
-  artworkUrl: string | null;
+  wantsNoPhoto: boolean;
   title: string;
 } {
-  const p = prompt.toLowerCase();
+  const p = `${prompt} ${englishQuery}`.toLowerCase();
   let hue = 258;
-  let sat = 55;
-  let light = 22;
-  let pattern: 'solid' | 'aurora' | 'grid' | 'speckle' | 'acid' = 'aurora';
-  let bucket: keyof typeof CURATED_AI_ARTWORKS = 'cyber';
+  let sat = 52;
+  let light = 18;
+  let pattern: 'solid' | 'aurora' | 'grid' | 'speckle' | 'acid' = 'solid';
 
-  // Detect if user wants a blank/no-photo hoodie (just color/pattern)
   const wantsNoPhoto =
     p.includes('без фото') ||
     p.includes('без принта') ||
@@ -102,129 +185,47 @@ function analyzePromptMood(prompt: string): {
     hash = (hash * 31 + p.charCodeAt(i)) & 0xffff;
   }
 
-  if (
-    p.includes('fire') ||
-    p.includes('red') ||
-    p.includes('dragon') ||
-    p.includes('лава') ||
-    p.includes('огонь') ||
-    p.includes('красн')
-  ) {
+  if (p.includes('dragon') || p.includes('fire') || p.includes('red') || p.includes('demon')) {
     hue = 352;
-    sat = 68;
-    light = 26;
-    pattern = 'acid';
-    bucket = 'fire';
-  } else if (
-    p.includes('ocean') ||
-    p.includes('blue') ||
-    p.includes('wave') ||
-    p.includes('ice') ||
-    p.includes('син') ||
-    p.includes('океан') ||
-    p.includes('волн')
-  ) {
-    hue = 212;
-    sat = 65;
-    light = 24;
-    pattern = 'aurora';
-    bucket = 'ocean';
-  } else if (
-    p.includes('cyber') ||
-    p.includes('neon') ||
-    p.includes('purple') ||
-    p.includes('violet') ||
-    p.includes('кибер') ||
-    p.includes('неон') ||
-    p.includes('фиолет')
-  ) {
-    hue = 265;
-    sat = 70;
-    light = 24;
-    pattern = 'grid';
-    bucket = 'cyber';
-  } else if (
-    p.includes('forest') ||
-    p.includes('emerald') ||
-    p.includes('green') ||
-    p.includes('matrix') ||
-    p.includes('зелен') ||
-    p.includes('лес')
-  ) {
-    hue = 152;
-    sat = 58;
-    light = 22;
-    pattern = 'grid';
-    bucket = 'forest';
-  } else if (
-    p.includes('gold') ||
-    p.includes('sun') ||
-    p.includes('star') ||
-    p.includes('desert') ||
-    p.includes('золот') ||
-    p.includes('звезд') ||
-    p.includes('желт')
-  ) {
-    hue = 38;
-    sat = 72;
-    light = 28;
-    pattern = 'speckle';
-    bucket = 'gold';
-  } else if (
-    p.includes('pink') ||
-    p.includes('sakura') ||
-    p.includes('rose') ||
-    p.includes('розов') ||
-    p.includes('сакур')
-  ) {
-    hue = 328;
     sat = 62;
-    light = 30;
-    pattern = 'aurora';
-    bucket = 'pink';
-  } else if (
-    p.includes('minimal') ||
-    p.includes('white') ||
-    p.includes('cloud') ||
-    p.includes('бел') ||
-    p.includes('минимал')
-  ) {
+    light = 18;
+  } else if (p.includes('ocean') || p.includes('blue') || p.includes('wave') || p.includes('ice')) {
+    hue = 214;
+    sat = 60;
+    light = 20;
+  } else if (p.includes('cyber') || p.includes('neon') || p.includes('purple')) {
+    hue = 265;
+    sat = 64;
+    light = 20;
+  } else if (p.includes('forest') || p.includes('green') || p.includes('snake')) {
+    hue = 150;
+    sat = 54;
+    light = 18;
+  } else if (p.includes('gold') || p.includes('sun') || p.includes('tiger') || p.includes('lion')) {
+    hue = 36;
+    sat = 65;
+    light = 22;
+  } else if (p.includes('pink') || p.includes('cherry') || p.includes('flower') || p.includes('anime')) {
+    hue = 328;
+    sat = 55;
+    light = 26;
+  } else if (p.includes('white') || p.includes('minimal') || p.includes('angel')) {
     hue = 240;
-    sat = 12;
+    sat = 10;
     light = 92;
-    pattern = 'solid';
-    bucket = 'minimal';
-  } else if (p.includes('black') || p.includes('dark') || p.includes('черн') || p.includes('темн')) {
-    hue = 250;
-    sat = 18;
-    light = 10;
-    pattern = 'acid';
-    bucket = 'cyber';
   } else {
     hue = hash % 360;
-    const patterns: Array<'solid' | 'aurora' | 'grid' | 'speckle' | 'acid'> = [
-      'aurora',
-      'grid',
-      'speckle',
-      'acid',
-    ];
-    pattern = patterns[hash % patterns.length];
-    const buckets = Object.keys(CURATED_AI_ARTWORKS) as Array<keyof typeof CURATED_AI_ARTWORKS>;
-    bucket = buckets[hash % buckets.length];
   }
 
-  // Explicit pattern overrides in prompt
+  // Only turn on a fabric pattern if explicitly requested in the prompt
   if (p.includes('grid') || p.includes('сетк')) pattern = 'grid';
   else if (p.includes('star') || p.includes('звезд')) pattern = 'speckle';
   else if (p.includes('acid') || p.includes('кислот')) pattern = 'acid';
-  else if (p.includes('solid') || p.includes('однотон')) pattern = 'solid';
+  else if (p.includes('aurora') || p.includes('градиент') || p.includes('узор')) pattern = 'aurora';
 
   const primaryHex = hslToHex(hue, sat, light);
-  const secondaryHex = hslToHex((hue + 38) % 360, Math.min(85, sat + 15), Math.min(60, light + 22));
+  const secondaryHex = hslToHex((hue + 38) % 360, Math.min(85, sat + 15), Math.min(60, light + 24));
   const contrastHex = hslToHex((hue + 180) % 360, 70, 52);
-
-  const pool = CURATED_AI_ARTWORKS[bucket];
-  const artworkUrl = wantsNoPhoto ? null : pool[hash % pool.length];
 
   const cleanTitle = prompt
     .trim()
@@ -236,7 +237,7 @@ function analyzePromptMood(prompt: string): {
     secondaryHex,
     contrastHex,
     pattern,
-    artworkUrl,
+    wantsNoPhoto,
     title: cleanTitle ? `Wavie AI: ${cleanTitle}` : 'Wavie AI Custom Hoodie',
   };
 }
@@ -250,11 +251,23 @@ export async function POST(request: Request) {
     };
 
     if (body.mode === 'prompt') {
-      const userPrompt = (body.prompt || 'cyberpunk streetwear emblem').trim();
-      const mood = analyzePromptMood(userPrompt);
+      const userPrompt = (body.prompt || 'dragon').trim();
+      const englishQuery = await translatePromptToEnglish(userPrompt);
+      const mood = analyzePromptMood(userPrompt, englishQuery);
+
+      let artworkUrl: string | null = null;
+      let artworkBase64: string | undefined = undefined;
+
+      if (!mood.wantsNoPhoto) {
+        const seed = Math.floor(Math.random() * 100);
+        const found = await searchArtworkBySubject(englishQuery, seed);
+        artworkUrl = found.imageUrl;
+        artworkBase64 = found.imageBase64;
+      }
 
       return Response.json({
-        artworkUrl: mood.artworkUrl,
+        artworkUrl,
+        artworkBase64,
         primaryHex: mood.primaryHex,
         secondaryHex: mood.secondaryHex,
         contrastHex: mood.contrastHex,
@@ -263,7 +276,6 @@ export async function POST(request: Request) {
       });
     }
 
-    // mode === 'match-image': generate harmonious palette from sampled RGB/HEX
     const base = hexToRgb(body.currentHex || '#6E56CF');
     const dominantHex = rgbToHex(base.r * 0.55, base.g * 0.55, base.b * 0.55);
     const vibrantHex = rgbToHex(
@@ -277,7 +289,7 @@ export async function POST(request: Request) {
       dominantHex,
       vibrantHex,
       complementHex,
-      pattern: 'aurora',
+      pattern: 'solid',
     });
   } catch (err) {
     return Response.json(

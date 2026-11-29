@@ -325,11 +325,11 @@ export default function CustomHoodieStudioScreen() {
       if (!res.ok) {
         throw new Error(data?.error || 'AI generation failed');
       }
-      setArtBase64(undefined);
+      setArtBase64(data.artworkBase64 ?? undefined);
       setArtUrl(data.artworkUrl ?? null);
       applyHex(data.primaryHex);
       setPatternAccentHex(data.secondaryHex);
-      setPattern(data.pattern || 'aurora');
+      setPattern(data.pattern || 'solid');
       setAiMatchedSwatches([data.primaryHex, data.secondaryHex, data.contrastHex]);
       if (data.suggestedTitle) {
         setTitle(data.suggestedTitle);
@@ -460,17 +460,18 @@ export default function CustomHoodieStudioScreen() {
                 contentFit="contain"
               />
 
-              {/* 2. Optional AI Fabric Pattern Overlay */}
+              {/* 2. Optional AI Fabric Pattern Overlay (Strictly inside torso bounds) */}
               {pattern !== 'solid' ? (
                 <View
                   pointerEvents="none"
                   style={{
                     position: 'absolute',
-                    width: '62%',
-                    height: '66%',
-                    borderRadius: radius.xl,
+                    top: '28%',
+                    width: '38%',
+                    height: '44%',
+                    borderRadius: radius.lg,
                     overflow: 'hidden',
-                    opacity: 0.28,
+                    opacity: 0.25,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}>
