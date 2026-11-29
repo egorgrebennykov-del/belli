@@ -148,7 +148,7 @@ export default function CustomHoodieStudioScreen() {
   const [position, setPosition] = useState<'front' | 'back'>('front');
   const [scale, setScale] = useState(0.78);
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
-  const [artUrl, setArtUrl] = useState(ARTWORK_PRESETS[0].url);
+  const [artUrl, setArtUrl] = useState<string | null>(ARTWORK_PRESETS[0].url);
   const [artBase64, setArtBase64] = useState<string | undefined>(undefined);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -239,7 +239,7 @@ export default function CustomHoodieStudioScreen() {
         applyHex(aiMatchedSwatches[0] || '#6E56CF');
         setEyedropperMode(false);
       };
-      img.src = artUrl;
+      img.src = artUrl || '';
       return;
     }
 
@@ -285,7 +285,7 @@ export default function CustomHoodieStudioScreen() {
             resolve();
           };
           img.onerror = () => resolve();
-          img.src = artUrl;
+          img.src = artUrl || '';
         });
       }
 
@@ -360,7 +360,7 @@ export default function CustomHoodieStudioScreen() {
         scale,
         price: 115,
         variantIds,
-        imageUrl: artBase64 ? undefined : artUrl,
+        imageUrl: artBase64 ? undefined : artUrl ?? undefined,
         imageBase64: artBase64,
       });
     },
@@ -552,24 +552,26 @@ export default function CustomHoodieStudioScreen() {
               />
 
               {/* 4. Customer Artwork Overlay (Interactive in Eyedropper Mode!) */}
-              <Pressable
-                onPress={handleSampleFromArtwork}
-                style={{
-                  position: 'absolute',
-                  top: position === 'front' ? '37%' : '35%',
-                  width: Math.round(90 * scale),
-                  height: Math.round(90 * scale),
-                  overflow: 'hidden',
-                  borderWidth: eyedropperMode ? 2 : 0,
-                  borderColor: colors.gold,
-                  borderRadius: 4,
-                }}>
-                <Image
-                  source={{ uri: artUrl }}
-                  style={{ width: '100%', height: '100%' }}
-                  contentFit="cover"
-                />
-              </Pressable>
+              {artUrl ? (
+                <Pressable
+                  onPress={handleSampleFromArtwork}
+                  style={{
+                    position: 'absolute',
+                    top: position === 'front' ? '37%' : '35%',
+                    width: Math.round(90 * scale),
+                    height: Math.round(90 * scale),
+                    overflow: 'hidden',
+                    borderWidth: eyedropperMode ? 2 : 0,
+                    borderColor: colors.gold,
+                    borderRadius: 4,
+                  }}>
+                  <Image
+                    source={{ uri: artUrl }}
+                    style={{ width: '100%', height: '100%' }}
+                    contentFit="cover"
+                  />
+                </Pressable>
+              ) : null}
 
               {eyedropperMode ? (
                 <View
@@ -855,7 +857,7 @@ export default function CustomHoodieStudioScreen() {
                   return (
                     <Pressable
                       key={p.id}
-                      onPress={() => setPattern(p.id)}
+                      onPress={() => setPattern(active ? 'solid' : p.id)}
                       style={{
                         paddingHorizontal: spacing.md,
                         paddingVertical: 6,
@@ -988,6 +990,11 @@ export default function CustomHoodieStudioScreen() {
                   <Pressable
                     key={preset.label}
                     onPress={() => {
+                      if (active) {
+                        setArtUrl(null);
+                        setArtBase64(undefined);
+                        return;
+                      }
                       setArtBase64(undefined);
                       setArtUrl(preset.url);
                       setAiMatchedSwatches(preset.palette);
