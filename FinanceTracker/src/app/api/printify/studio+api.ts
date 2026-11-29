@@ -2,9 +2,9 @@ const PRINTIFY_API = 'https://api.printify.com/v1';
 const BLUEPRINT_ID = 92; // Unisex College Hoodie
 const PROVIDER_ID = 72; // Print Clever
 
-// 1x1 transparent PNG so blank hoodies (no artwork selected) have no visible print in Printify
+// 16x16 100% transparent RGBA(0,0,0,0) PNG so blank hoodies have zero visible print in Printify
 const TRANSPARENT_1X1_PNG =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAATSURBVDhPYxgFo2AUjAIwYGAAAAQQAAGnRHxjAAAAAElFTkSuQmCC';
 
 const COLOR_HEX_MAP: Record<string, string> = {
   'Jet Black': '#141418',
@@ -186,7 +186,7 @@ export async function POST(request: Request) {
                     id: uploadData.id,
                     x: 0.5,
                     y: 0.45,
-                    scale: clampedScale,
+                    scale: hasCustomArt ? clampedScale : 0.01,
                     angle: 0,
                   },
                 ],
