@@ -252,58 +252,97 @@ export default function CustomHoodieStudioScreen() {
     setEyedropperMode(false);
   };
 
-  // AI Auto-Match Hoodie Color & Pattern to Current Artwork Image
+  // AI Auto-Match Hoodie Color to Current Artwork Image (samples outer edge pixels so photo blends 1:1 with hoodie)
   const handleAiMatchToImage = async () => {
+    if (!artUrl) {
+      Alert.alert('No Image Selected', 'Select or upload a print image first to match its color.');
+      return;
+    }
     setAiLoading(true);
     try {
-      let sampledHex = customHex;
+      let edgeHex = customHex;
+      let centerHex = customHex;
+      let contrastHex = '#8B72FF';
+
       if (process.env.EXPO_OS === 'web' && typeof document !== 'undefined') {
         await new Promise<void>((resolve) => {
           const img = new window.Image();
           img.crossOrigin = 'Anonymous';
           img.onload = () => {
             try {
+              const size = 32;
               const canvas = document.createElement('canvas');
-              canvas.width = 16;
-              canvas.height = 16;
+              canvas.width = size;
+              canvas.height = size;
               const ctx = canvas.getContext('2d');
               if (ctx) {
-                ctx.drawImage(img, 0, 0, 16, 16);
-                const data = ctx.getImageData(0, 0, 16, 16).data;
-                let rSum = 0;
-                let gSum = 0;
-                let bSum = 0;
-                const count = data.length / 4;
-                for (let i = 0; i < data.length; i += 4) {
-                  rSum += data[i];
-                  gSum += data[i + 1];
-                  bSum += data[i + 2];
+                ctx.drawImage(img, 0, 0, size, size);
+                const data = ctx.getImageData(0, 0, size, size).data;
+
+                // Sample outer border pixels (top, bottom, left, right edges) so hoodie matches photo background 1:1
+                let rEdge = 0;
+                let gEdge = 0;
+                let bEdge = 0;
+                let edgeCount = 0;
+
+                let rCenter = 0;
+                let gCenter = 0;
+                let bCenter = 0;
+                let centerCount = 0;
+
+                for (let y = 0; y < size; y++) {
+                  for (let x = 0; x < size; x++) {
+                    const idx = (y * size + x) * 4;
+                    const isEdge = x <= 2 || x >= size - 3 || y <= 2 || y >= size - 3;
+                    if (isEdge) {
+                      rEdge += data[idx];
+                      gEdge += data[idx + 1];
+                      bEdge += data[idx + 2];
+                      edgeCount++;
+                    } else if (x >= 10 && x <= 22 && y >= 10 && y <= 22) {
+                      rCenter += data[idx];
+                      gCenter += data[idx + 1];
+                      bCenter += data[idx + 2];
+                      centerCount++;
+                    }
+                  }
                 }
-                sampledHex = rgbToHex(rSum / count, gSum / count, bSum / count);
+
+                if (edgeCount > 0) {
+                  // Compensate slightly for hoodie shade layer so perceived fabric color matches photo background
+                  const rAvg = rEdge / edgeCount;
+                  const gAvg = gEdge / edgeCount;
+                  const bAvg = bEdge / edgeCount;
+                  edgeHex = rgbToHex(
+                    Math.min(255, rAvg * 1.06),
+                    Math.min(255, gAvg * 1.06),
+                    Math.min(255, bAvg * 1.06)
+                  );
+                }
+                if (centerCount > 0) {
+                  centerHex = rgbToHex(
+                    rCenter / centerCount,
+                    gCenter / centerCount,
+                    bCenter / centerCount
+                  );
+                }
+                const eRgb = hexToRgb(edgeHex);
+                contrastHex = rgbToHex(255 - eRgb.r, 255 - eRgb.g, 255 - eRgb.b);
               }
             } catch {
-              // ignore CORS canvas taint
+              // ignore CORS taint
             }
             resolve();
           };
           img.onerror = () => resolve();
-          img.src = artUrl || '';
+          img.src = artUrl;
         });
       }
 
-      const res = await fetch('/api/ai/hoodie-design', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'match-image', currentHex: sampledHex }),
-      });
-      const data = await res.json();
-      if (res.ok && data.dominantHex) {
-        const swatches = [data.dominantHex, data.vibrantHex, data.complementHex];
-        setAiMatchedSwatches(swatches);
-        applyHex(data.dominantHex);
-        setPatternAccentHex(data.vibrantHex);
-        setPattern('aurora');
-      }
+      const swatches = [edgeHex, centerHex, contrastHex];
+      setAiMatchedSwatches(swatches);
+      applyHex(edgeHex);
+      setPattern('solid');
     } finally {
       setAiLoading(false);
     }
@@ -532,42 +571,63 @@ export default function CustomHoodieStudioScreen() {
                 </View>
               ) : null}
 
-              {/* 3. Realistic Folds, Pocket, Seams & Shadows */}
-              <Image
-                source={
-                  position === 'front'
-                    ? require('../../../assets/images/mockup/hoodie-front-shade.png')
-                    : require('../../../assets/images/mockup/hoodie-back-shade.png')
-                }
-                style={{
-                  position: 'absolute',
-                  width: '96%',
-                  height: '96%',
-                }}
-                contentFit="contain"
-              />
-
-              {/* 4. Customer Artwork Overlay (Interactive in Eyedropper Mode!) */}
+              {/* 3. Customer Artwork Overlay (Placed UNDER fabric folds & feathered to blend with hoodie!) */}
               {artUrl ? (
                 <Pressable
                   onPress={handleSampleFromArtwork}
                   style={{
                     position: 'absolute',
                     top: position === 'front' ? '37%' : '35%',
-                    width: Math.round(90 * scale),
-                    height: Math.round(90 * scale),
+                    width: Math.round(92 * scale),
+                    height: Math.round(92 * scale),
+                    borderRadius: 14,
                     overflow: 'hidden',
                     borderWidth: eyedropperMode ? 2 : 0,
                     borderColor: colors.gold,
-                    borderRadius: 4,
                   }}>
                   <Image
                     source={{ uri: artUrl }}
-                    style={{ width: '100%', height: '100%' }}
+                    style={{ width: '100%', height: '100%', opacity: 0.92 }}
                     contentFit="cover"
                   />
+                  {/* Soft feathering frame in hoodie color so print edges merge into fabric */}
+                  {!eyedropperMode ? (
+                    <View
+                      pointerEvents="none"
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        borderRadius: 14,
+                        borderWidth: 5,
+                        borderColor: customHex,
+                        opacity: 0.55,
+                      }}
+                    />
+                  ) : null}
                 </Pressable>
               ) : null}
+
+              {/* 4. Realistic Folds, Pocket, Seams & Shadows rendered OVER the print so it blends into fabric */}
+              <View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  width: '96%',
+                  height: '96%',
+                }}>
+                <Image
+                  source={
+                    position === 'front'
+                      ? require('../../../assets/images/mockup/hoodie-front-shade.png')
+                      : require('../../../assets/images/mockup/hoodie-back-shade.png')
+                  }
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="contain"
+                />
+              </View>
 
               {eyedropperMode ? (
                 <View
