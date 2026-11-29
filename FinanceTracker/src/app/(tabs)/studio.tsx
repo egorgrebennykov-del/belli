@@ -25,6 +25,7 @@ import {
   StudioColorOption,
 } from '@/services/printify';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
+import { generateAiHoodieDesign } from '@/utils/ai-designer';
 
 const ARTWORK_PRESETS = [
   {
@@ -308,7 +309,7 @@ export default function CustomHoodieStudioScreen() {
     }
   };
 
-  // AI Prompt Generator: generates artwork + matches hoodie color & pattern
+  // AI Prompt Generator: generates artwork + matches hoodie color & pattern directly
   const handleAiPromptGenerate = async () => {
     if (!aiPrompt.trim()) {
       Alert.alert('Enter an AI Prompt', 'Describe the print or hoodie style you want AI to create.');
@@ -316,20 +317,12 @@ export default function CustomHoodieStudioScreen() {
     }
     setAiLoading(true);
     try {
-      const res = await fetch('/api/ai/hoodie-design', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'prompt', prompt: aiPrompt.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'AI generation failed');
-      }
-      setArtBase64(data.artworkBase64 ?? undefined);
-      setArtUrl(data.artworkUrl ?? null);
+      const data = await generateAiHoodieDesign(aiPrompt.trim());
+      setArtBase64(undefined);
+      setArtUrl(data.artworkUrl);
       applyHex(data.primaryHex);
       setPatternAccentHex(data.secondaryHex);
-      setPattern(data.pattern || 'solid');
+      setPattern(data.pattern);
       setAiMatchedSwatches([data.primaryHex, data.secondaryHex, data.contrastHex]);
       if (data.suggestedTitle) {
         setTitle(data.suggestedTitle);

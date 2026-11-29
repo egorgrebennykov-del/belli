@@ -39,11 +39,11 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start --clear",
+    "start": "node --use-system-ca ./node_modules/expo/bin/cli start --clear",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android --clear",
-    "ios": "expo start --ios --clear",
-    "web": "expo start --web --clear",
+    "android": "node --use-system-ca ./node_modules/expo/bin/cli start --android --clear",
+    "ios": "node --use-system-ca ./node_modules/expo/bin/cli start --ios --clear",
+    "web": "node --use-system-ca ./node_modules/expo/bin/cli start --web --clear",
     "lint": "expo lint"
   },
   "private": true
