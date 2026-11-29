@@ -138,6 +138,7 @@ export default function CustomHoodieStudioScreen() {
   const [pattern, setPattern] = useState<HoodiePattern>('solid');
   const [patternAccentHex, setPatternAccentHex] = useState<string>('#8B72FF');
   const [eyedropperMode, setEyedropperMode] = useState<boolean>(false);
+  const [showEyedropperInfo, setShowEyedropperInfo] = useState<boolean>(false);
   const [aiMatchedSwatches, setAiMatchedSwatches] = useState<string[]>(
     ARTWORK_PRESETS[0].palette
   );
@@ -435,8 +436,9 @@ export default function CustomHoodieStudioScreen() {
             }}>
             <View
               style={{
-                width: 310,
-                height: 310,
+                width: '100%',
+                maxWidth: 310,
+                aspectRatio: 1,
                 borderRadius: radius.xl,
                 backgroundColor: '#F4F3F8',
                 borderWidth: 1,
@@ -623,7 +625,14 @@ export default function CustomHoodieStudioScreen() {
               padding: spacing.md,
               gap: spacing.sm,
             }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: spacing.xs,
+              }}>
               <Text style={[typography.micro, { color: colors.gold }]}>
                 ✦ AI DESIGNER & COLOR MATCH
               </Text>
@@ -639,7 +648,7 @@ export default function CustomHoodieStudioScreen() {
                   borderColor: colors.accent,
                 }}>
                 <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
-                  {aiLoading ? 'Analyzing...' : '✦ Auto-Match Hoodie to Image'}
+                  {aiLoading ? 'Analyzing...' : '✦ Auto-Match to Image'}
                 </Text>
               </Pressable>
             </View>
@@ -659,9 +668,16 @@ export default function CustomHoodieStudioScreen() {
             />
 
             {/* AI Extracted Harmony Swatches */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 2 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: spacing.xs,
+                marginTop: 2,
+              }}>
               <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                AI Image Palette:
+                AI Palette:
               </Text>
               {aiMatchedSwatches.map((hex, i) => (
                 <Pressable
@@ -704,11 +720,18 @@ export default function CustomHoodieStudioScreen() {
               padding: spacing.md,
               gap: spacing.md,
             }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: spacing.xs,
+              }}>
               <Text style={[typography.cardTitle, { color: colors.text }]}>
                 1. Palette, RGB & Eyedropper
               </Text>
-              <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Pressable
                   onPress={handleScreenEyedropper}
                   style={{
@@ -724,11 +747,54 @@ export default function CustomHoodieStudioScreen() {
                       typography.caption,
                       { color: eyedropperMode ? colors.gold : colors.accent, fontWeight: '700' },
                     ]}>
-                    💧 {eyedropperMode ? 'Tap Print Active' : 'Eyedropper (Пипетка)'}
+                    💧 {eyedropperMode ? 'Tap Print Active' : 'Eyedropper'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setShowEyedropperInfo((v) => !v)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Eyedropper info"
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: radius.pill,
+                    backgroundColor: showEyedropperInfo ? colors.accent : colors.surfaceElevated,
+                    borderWidth: 1,
+                    borderColor: showEyedropperInfo ? colors.accent : colors.borderStrong,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}>
+                  <Text
+                    style={{
+                      color: showEyedropperInfo ? colors.onAccent : colors.textSecondary,
+                      fontSize: 13,
+                      fontWeight: '800',
+                    }}>
+                    i
                   </Text>
                 </Pressable>
               </View>
             </View>
+
+            {showEyedropperInfo ? (
+              <View
+                style={{
+                  backgroundColor: colors.surfaceElevated,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: colors.borderStrong,
+                  padding: spacing.sm + 4,
+                  gap: 4,
+                }}>
+                <Text style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
+                  How Eyedropper works
+                </Text>
+                <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                  Samples an exact pixel color from your print artwork (or anywhere on screen in desktop browsers) and applies that RGB color to the hoodie fabric.
+                </Text>
+              </View>
+            ) : null}
 
             {/* Full Spectrum Palette Bar */}
             <ScrollView
