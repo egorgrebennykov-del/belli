@@ -165,7 +165,6 @@ export default function CustomHoodieStudioScreen() {
   }
 
   const activeHex = selectedColor?.hex ?? '#141418';
-  const isLightHoodie = activeHex.toUpperCase() === '#F7F5F0' || activeHex.toUpperCase() === '#F7C948';
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
@@ -200,52 +199,52 @@ export default function CustomHoodieStudioScreen() {
             }}>
             <View
               style={{
-                width: 220,
-                height: 240,
+                width: 300,
+                height: 300,
                 borderRadius: radius.xl,
-                backgroundColor: activeHex,
-                borderWidth: 2,
+                backgroundColor: '#F5F4F8',
+                borderWidth: 1,
                 borderColor: colors.borderStrong,
                 alignItems: 'center',
                 justifyContent: 'center',
                 position: 'relative',
                 overflow: 'hidden',
               }}>
-              {/* Stylized Hood + Drawcords */}
-              <View
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  width: 96,
-                  height: 36,
-                  borderBottomLeftRadius: 48,
-                  borderBottomRightRadius: 48,
-                  backgroundColor: isLightHoodie ? '#E2DFD7' : '#0A090F',
-                  borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.12)',
-                }}
+              {/* 1. Colored Hoodie Silhouette Mask */}
+              <Image
+                source={
+                  position === 'front'
+                    ? require('../../../assets/images/mockup/hoodie-front-mask.png')
+                    : require('../../../assets/images/mockup/hoodie-back-mask.png')
+                }
+                tintColor={activeHex}
+                style={{ width: '96%', height: '96%' }}
+                contentFit="contain"
               />
+
+              {/* 2. Realistic Folds, Pocket, Seams & Shadows */}
+              <Image
+                source={
+                  position === 'front'
+                    ? require('../../../assets/images/mockup/hoodie-front-shade.png')
+                    : require('../../../assets/images/mockup/hoodie-back-shade.png')
+                }
+                style={{
+                  position: 'absolute',
+                  width: '96%',
+                  height: '96%',
+                }}
+                contentFit="contain"
+              />
+
+              {/* 3. Customer Artwork Overlay on Chest / Back */}
               <View
                 style={{
                   position: 'absolute',
-                  top: 34,
-                  flexDirection: 'row',
-                  gap: 18,
-                }}>
-                <View style={{ width: 4, height: 28, borderRadius: 2, backgroundColor: colors.accent }} />
-                <View style={{ width: 4, height: 28, borderRadius: 2, backgroundColor: colors.accent }} />
-              </View>
-
-              {/* Customer Artwork Overlay */}
-              <View
-                style={{
-                  marginTop: 28,
-                  width: Math.round(118 * scale),
-                  height: Math.round(118 * scale),
-                  borderRadius: radius.md,
+                  top: position === 'front' ? '37%' : '35%',
+                  width: Math.round(86 * scale),
+                  height: Math.round(86 * scale),
                   overflow: 'hidden',
-                  borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.22)',
                 }}>
                 <Image
                   source={{ uri: artUrl }}
@@ -259,9 +258,9 @@ export default function CustomHoodieStudioScreen() {
                   position: 'absolute',
                   bottom: 10,
                   right: 12,
-                  backgroundColor: 'rgba(11,10,16,0.72)',
-                  paddingHorizontal: 8,
-                  paddingVertical: 3,
+                  backgroundColor: 'rgba(11,10,16,0.75)',
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
                   borderRadius: radius.pill,
                 }}>
                 <Text style={[typography.micro, { color: '#FAF7F2' }]}>
