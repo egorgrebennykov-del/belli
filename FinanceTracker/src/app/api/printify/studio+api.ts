@@ -2,6 +2,10 @@ const PRINTIFY_API = 'https://api.printify.com/v1';
 const BLUEPRINT_ID = 92; // Unisex College Hoodie
 const PROVIDER_ID = 72; // Print Clever
 
+// 1x1 transparent PNG so blank hoodies (no artwork selected) have no visible print in Printify
+const TRANSPARENT_1X1_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 const COLOR_HEX_MAP: Record<string, string> = {
   'Jet Black': '#141418',
   'Arctic White': '#F7F5F0',
@@ -115,18 +119,22 @@ export async function POST(request: Request) {
       return Response.json({ error: 'No Printify variants selected' }, { status: 400 });
     }
 
-    // 1. Upload customer artwork to Printify Media Library
+    // 1. Upload customer artwork to Printify Media Library (or 1x1 transparent PNG if blank hoodie)
+    const hasCustomArt = Boolean(body.imageBase64 || body.imageUrl);
     const uploadPayload = body.imageBase64
       ? {
           file_name: `wavie-custom-${Date.now()}.png`,
           contents: body.imageBase64.replace(/^data:image\/\w+;base64,/, ''),
         }
-      : {
-          file_name: `wavie-custom-${Date.now()}.jpg`,
-          url:
-            body.imageUrl ||
-            'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=800&q=80',
-        };
+      : body.imageUrl
+        ? {
+            file_name: `wavie-custom-${Date.now()}.jpg`,
+            url: body.imageUrl,
+          }
+        : {
+            file_name: `wavie-blank-${Date.now()}.png`,
+            contents: TRANSPARENT_1X1_PNG,
+          };
 
     const uploadRes = await fetch(`${PRINTIFY_API}/uploads/images.json`, {
       method: 'POST',
@@ -157,7 +165,9 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         title: body.title.trim() || `Custom Wavie Hoodie (${body.color})`,
-        description: `Custom designed ${body.color} Unisex College Hoodie (${body.position} print, ${Math.round(clampedScale * 100)}% scale) created on Wavie Studio.`,
+        description: hasCustomArt
+          ? `Custom designed ${body.color} Unisex College Hoodie (${body.position} print, ${Math.round(clampedScale * 100)}% scale) created on Wavie Studio.`
+          : `Custom ${body.color} Unisex College Hoodie (clean minimal / no print) created on Wavie Studio.`,
         blueprint_id: BLUEPRINT_ID,
         print_provider_id: PROVIDER_ID,
         variants: body.variantIds.map((id) => ({

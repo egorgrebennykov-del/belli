@@ -149,7 +149,7 @@ export default function CustomHoodieStudioScreen() {
   const [position, setPosition] = useState<'front' | 'back'>('front');
   const [scale, setScale] = useState(0.78);
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
-  const [artUrl, setArtUrl] = useState<string | null>(ARTWORK_PRESETS[0].url);
+  const [artUrl, setArtUrl] = useState<string | null>(null);
   const [artBase64, setArtBase64] = useState<string | undefined>(undefined);
   const [syncError, setSyncError] = useState<string | null>(null);
 
