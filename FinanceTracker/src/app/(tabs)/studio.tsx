@@ -20,6 +20,7 @@ import { BelliButton, BelliInput, BelliStateView } from '@/components/belli-ui';
 import { useBag } from '@/context/bag-context';
 import {
   createCustomPrintifyHoodie,
+  DEFAULT_STUDIO_OPTIONS,
   fetchPrintifyStudioOptions,
   StudioColorOption,
 } from '@/services/printify';
@@ -125,14 +126,11 @@ export default function CustomHoodieStudioScreen() {
   const queryClient = useQueryClient();
   const { addToBag } = useBag();
 
-  const {
-    data: studioOptions,
-    isLoading,
-    error,
-    refetch,
-  } = useQuery({
+  const { data: studioOptions = DEFAULT_STUDIO_OPTIONS } = useQuery({
     queryKey: ['printify-studio-options'],
     queryFn: fetchPrintifyStudioOptions,
+    initialData: DEFAULT_STUDIO_OPTIONS,
+    staleTime: 1000 * 60 * 30,
   });
 
   const [customHex, setCustomHex] = useState<string>('#141418');
@@ -403,32 +401,6 @@ export default function CustomHoodieStudioScreen() {
       setArtBase64(result.assets[0].base64 ?? undefined);
     }
   };
-
-  if (isLoading) {
-    return (
-      <BelliStateView
-        mode="loading"
-        title="Connecting Printify Studio"
-        message="Loading live hoodie colors and sizes from supplier..."
-      />
-    );
-  }
-
-  if (error || !studioOptions?.colors?.length) {
-    return (
-      <BelliStateView
-        mode="error"
-        title="Supplier Studio Unavailable"
-        message={
-          error instanceof Error
-            ? error.message
-            : 'Could not load Printify hoodie variants. Make sure the Expo server is running.'
-        }
-        actionLabel="Retry"
-        onAction={() => refetch()}
-      />
-    );
-  }
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>

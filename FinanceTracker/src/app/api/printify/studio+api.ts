@@ -35,8 +35,17 @@ interface PrintifyVariant {
   options?: { color?: string; size?: string };
 }
 
+let cachedCatalogResponse: {
+  blueprintId: number;
+  providerId: number;
+  colors: Array<{ name: string; hex: string; variants: Record<string, number> }>;
+} | null = null;
+
 export async function GET() {
   try {
+    if (cachedCatalogResponse) {
+      return Response.json(cachedCatalogResponse);
+    }
     const token = getToken();
     const res = await fetch(
       `${PRINTIFY_API}/catalog/blueprints/${BLUEPRINT_ID}/print_providers/${PROVIDER_ID}/variants.json`,
@@ -71,11 +80,13 @@ export async function GET() {
       colorMap.get(color)!.variants[size] = v.id;
     }
 
-    return Response.json({
+    cachedCatalogResponse = {
       blueprintId: BLUEPRINT_ID,
       providerId: PROVIDER_ID,
       colors: Array.from(colorMap.values()),
-    });
+    };
+
+    return Response.json(cachedCatalogResponse);
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : 'Printify studio error' },
