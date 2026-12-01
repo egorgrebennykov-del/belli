@@ -367,9 +367,12 @@ export default function CustomHoodieStudioScreen() {
       }
 
       setAiMatchedSwatches([edgeHex, centerHex, contrastHex]);
+      setColorMode('gradient');
       setCustomHex(edgeHex);
       setGradientEndHex(centerHex);
-      setPattern('solid');
+      setGradientAngle(135);
+      setPatternAccentHex(contrastHex);
+      setPattern('aurora');
     } finally {
       setAiLoading(false);
     }
