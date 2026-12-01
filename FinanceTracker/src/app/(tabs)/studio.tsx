@@ -364,7 +364,7 @@ export default function CustomHoodieStudioScreen() {
       setPatternAccentHex(data.contrastHex);
       setPattern(data.pattern);
       setObjects(data.objects);
-      setSelectedObjectId(data.objects[0]?.id ?? null);
+      setSelectedObjectId(null);
       setAiMatchedSwatches([data.primaryHex, data.secondaryHex, data.contrastHex]);
       if (data.suggestedTitle) {
         setTitle(data.suggestedTitle);
@@ -623,7 +623,7 @@ export default function CustomHoodieStudioScreen() {
                 ]}
               />
 
-              {/* Layer 2: All-Over Fabric Pattern (Clipped inside entire hoodie by cutout!) */}
+              {/* Layer 2: Smooth All-Over Fabric Texture (Clipped cleanly inside hoodie by cutout) */}
               {pattern !== 'solid' ? (
                 <View
                   pointerEvents="none"
@@ -631,31 +631,39 @@ export default function CustomHoodieStudioScreen() {
                     position: 'absolute',
                     width: '96%',
                     height: '96%',
-                    opacity: 0.24,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}>
                   {pattern === 'aurora' ? (
                     <View
-                      style={{
-                        width: '75%',
-                        height: '75%',
-                        backgroundColor: patternAccentHex,
-                        borderRadius: 999,
-                        transform: [{ scaleX: 1.2 }, { rotate: '28deg' }],
-                      }}
+                      style={
+                        {
+                          width: '100%',
+                          height: '100%',
+                          opacity: 0.32,
+                          ...(process.env.EXPO_OS === 'web'
+                            ? {
+                                backgroundImage: `radial-gradient(circle at 30% 30%, ${patternAccentHex} 0%, transparent 55%), radial-gradient(circle at 75% 70%, ${patternAccentHex} 0%, transparent 50%)`,
+                              }
+                            : { backgroundColor: patternAccentHex, opacity: 0.14 }),
+                        } as Record<string, unknown>
+                      }
                     />
                   ) : null}
                   {pattern === 'acid' ? (
                     <View
-                      style={{
-                        width: '85%',
-                        height: '85%',
-                        borderWidth: 24,
-                        borderColor: patternAccentHex,
-                        borderRadius: 120,
-                        borderStyle: 'dashed',
-                      }}
+                      style={
+                        {
+                          width: '100%',
+                          height: '100%',
+                          opacity: 0.28,
+                          ...(process.env.EXPO_OS === 'web'
+                            ? {
+                                backgroundImage: `radial-gradient(ellipse at 25% 40%, ${patternAccentHex} 0%, transparent 45%), radial-gradient(ellipse at 70% 35%, rgba(255,255,255,0.35) 0%, transparent 40%), radial-gradient(ellipse at 50% 78%, ${patternAccentHex} 0%, transparent 48%)`,
+                              }
+                            : { backgroundColor: patternAccentHex, opacity: 0.12 }),
+                        } as Record<string, unknown>
+                      }
                     />
                   ) : null}
                   {pattern === 'grid' ? (
@@ -663,16 +671,17 @@ export default function CustomHoodieStudioScreen() {
                       style={{
                         width: '100%',
                         height: '100%',
+                        opacity: 0.14,
                         flexDirection: 'row',
                         flexWrap: 'wrap',
                       }}>
-                      {Array.from({ length: 36 }).map((_, idx) => (
+                      {Array.from({ length: 64 }).map((_, idx) => (
                         <View
                           key={idx}
                           style={{
-                            width: '16.66%',
-                            height: '16.66%',
-                            borderWidth: 0.8,
+                            width: '12.5%',
+                            height: '12.5%',
+                            borderWidth: 0.5,
                             borderColor: patternAccentHex,
                           }}
                         />
@@ -682,15 +691,16 @@ export default function CustomHoodieStudioScreen() {
                   {pattern === 'speckle' ? (
                     <View
                       style={{
-                        width: '90%',
-                        height: '90%',
+                        width: '86%',
+                        height: '86%',
+                        opacity: 0.35,
                         flexDirection: 'row',
                         flexWrap: 'wrap',
                         justifyContent: 'space-around',
                         alignContent: 'space-around',
                       }}>
-                      {Array.from({ length: 20 }).map((_, idx) => (
-                        <Text key={idx} style={{ color: patternAccentHex, fontSize: 16 }}>
+                      {Array.from({ length: 24 }).map((_, idx) => (
+                        <Text key={idx} style={{ color: patternAccentHex, fontSize: 10 }}>
                           ✦
                         </Text>
                       ))}
@@ -711,36 +721,20 @@ export default function CustomHoodieStudioScreen() {
                     height: Math.round(92 * scale),
                     marginLeft: -Math.round((92 * scale) / 2),
                     marginTop: -Math.round((92 * scale) / 2),
-                    borderRadius: 14,
+                    borderRadius: 10,
                     overflow: 'hidden',
                     borderWidth: eyedropperMode ? 2 : 0,
                     borderColor: colors.gold,
                   }}>
                   <Image
                     source={{ uri: artUrl }}
-                    style={{ width: '100%', height: '100%', opacity: 0.92 }}
+                    style={{ width: '100%', height: '100%', opacity: 0.94 }}
                     contentFit="cover"
                   />
-                  {!eyedropperMode ? (
-                    <View
-                      pointerEvents="none"
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        borderRadius: 14,
-                        borderWidth: 4,
-                        borderColor: customHex,
-                        opacity: 0.45,
-                      }}
-                    />
-                  ) : null}
                 </Pressable>
               ) : null}
 
-              {/* Layer 4: All-Over Custom Objects (Hood, Sleeves, Chest, Pocket) */}
+              {/* Layer 4: All-Over Custom Objects (Centered accurately on Hood, Sleeves, Chest, Pocket) */}
               {objects.map((obj) => {
                 const isSelected = obj.id === selectedObjectId;
                 return (
@@ -752,16 +746,16 @@ export default function CustomHoodieStudioScreen() {
                       left: `${obj.x}%`,
                       top: `${obj.y}%`,
                       transform: [
-                        { translateX: -24 },
-                        { translateY: -14 },
+                        { translateX: '-50%' as unknown as number },
+                        { translateY: '-50%' as unknown as number },
                         { rotate: `${obj.rotation}deg` },
                       ],
-                      paddingHorizontal: 6,
+                      paddingHorizontal: 5,
                       paddingVertical: 2,
                       borderRadius: 6,
                       borderWidth: isSelected ? 1.5 : 0,
                       borderColor: colors.gold,
-                      backgroundColor: isSelected ? 'rgba(11,10,16,0.35)' : 'transparent',
+                      backgroundColor: isSelected ? 'rgba(11,10,16,0.4)' : 'transparent',
                     }}>
                     <Text
                       style={{
@@ -769,6 +763,7 @@ export default function CustomHoodieStudioScreen() {
                         fontSize: obj.size,
                         fontWeight: obj.kind === 'text' ? '900' : '700',
                         letterSpacing: obj.kind === 'text' ? 1.5 : 0,
+                        textAlign: 'center',
                       }}>
                       {obj.content}
                     </Text>

@@ -270,27 +270,27 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
       id: `ai-obj-${now}-1`,
       kind: 'symbol',
       content: emblem,
-      x: 20, // left sleeve
-      y: 52,
-      size: 20,
-      rotation: -18,
+      x: 18, // centered on left sleeve
+      y: 55,
+      size: 18,
+      rotation: -22,
       color: contrastHex,
     },
     {
       id: `ai-obj-${now}-2`,
       kind: 'symbol',
       content: emblem,
-      x: 80, // right sleeve
-      y: 52,
-      size: 20,
-      rotation: 18,
+      x: 82, // centered on right sleeve
+      y: 55,
+      size: 18,
+      rotation: 22,
       color: contrastHex,
     },
     {
       id: `ai-obj-${now}-3`,
       kind: 'text',
       content: sleeveTag,
-      x: 50, // lower pocket / hem branding
+      x: 50, // lower pocket branding
       y: 74,
       size: 13,
       rotation: 0,

@@ -55,20 +55,28 @@ export async function renderHoodieToPngBase64(params: {
   }
   ctx.fillRect(0, 0, size, size);
 
-  // 2. Optional Fabric Pattern
+  // 2. Smooth Fabric Texture
   if (params.pattern !== 'solid') {
     ctx.save();
-    ctx.globalAlpha = 0.24;
-    if (params.pattern === 'aurora') {
-      ctx.fillStyle = params.patternAccentHex;
-      ctx.beginPath();
-      ctx.ellipse(size * 0.5, size * 0.5, size * 0.42, size * 0.34, 0.48, 0, Math.PI * 2);
-      ctx.fill();
+    if (params.pattern === 'aurora' || params.pattern === 'acid') {
+      ctx.globalAlpha = 0.28;
+      const g1 = ctx.createRadialGradient(size * 0.28, size * 0.35, 10, size * 0.28, size * 0.35, size * 0.45);
+      g1.addColorStop(0, params.patternAccentHex);
+      g1.addColorStop(1, 'transparent');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, size, size);
+
+      const g2 = ctx.createRadialGradient(size * 0.72, size * 0.68, 10, size * 0.72, size * 0.68, size * 0.42);
+      g2.addColorStop(0, params.patternAccentHex);
+      g2.addColorStop(1, 'transparent');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, size, size);
     } else if (params.pattern === 'grid') {
+      ctx.globalAlpha = 0.14;
       ctx.strokeStyle = params.patternAccentHex;
-      ctx.lineWidth = 2;
-      const step = size / 6;
-      for (let i = 0; i <= 6; i++) {
+      ctx.lineWidth = 1;
+      const step = size / 8;
+      for (let i = 0; i <= 8; i++) {
         ctx.beginPath();
         ctx.moveTo(i * step, 0);
         ctx.lineTo(i * step, size);
@@ -78,16 +86,10 @@ export async function renderHoodieToPngBase64(params: {
         ctx.lineTo(size, i * step);
         ctx.stroke();
       }
-    } else if (params.pattern === 'acid') {
-      ctx.strokeStyle = params.patternAccentHex;
-      ctx.lineWidth = 36;
-      ctx.setLineDash([28, 18]);
-      ctx.beginPath();
-      ctx.arc(size / 2, size / 2, size * 0.36, 0, Math.PI * 2);
-      ctx.stroke();
     } else if (params.pattern === 'speckle') {
+      ctx.globalAlpha = 0.35;
       ctx.fillStyle = params.patternAccentHex;
-      ctx.font = 'bold 28px sans-serif';
+      ctx.font = 'bold 18px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let row = 1; row <= 4; row++) {
