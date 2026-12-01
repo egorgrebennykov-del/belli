@@ -92,7 +92,7 @@ const PATTERNS: Array<{ id: HoodiePattern; label: string }> = [
   { id: 'acid', label: 'Acid Wash' },
 ];
 
-const OBJECT_SYMBOLS = ['✦', '⚡', '🔥', '♥', '☾', '👑', '★', '〰'] as const;
+const OBJECT_SYMBOLS = ['✦', '✧', '✴', '❖', '◈', '✕', '///', '☉'] as const;
 const OBJECT_ZONES = [
   { label: 'Hood', x: 50, y: 18 },
   { label: 'Left Sleeve', x: 20, y: 52 },
@@ -346,7 +346,73 @@ export default function CustomHoodieStudioScreen() {
     }
   };
 
-  // AI Full-Hoodie Generator: transforms gradient colors, fabric pattern, all-over objects, AND artwork!
+  // Helper: sample edge (background) & center (accent) colors directly from an image URL
+  const sampleImageColors = async (
+    url: string
+  ): Promise<{ edgeHex: string; accentHex: string; contrastHex: string } | null> => {
+    if (process.env.EXPO_OS !== 'web' || typeof document === 'undefined') return null;
+    return new Promise((resolve) => {
+      const img = new window.Image();
+      img.crossOrigin = 'Anonymous';
+      img.onload = () => {
+        try {
+          const size = 32;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(null);
+          ctx.drawImage(img, 0, 0, size, size);
+          const data = ctx.getImageData(0, 0, size, size).data;
+
+          let rEdge = 0,
+            gEdge = 0,
+            bEdge = 0,
+            edgeCount = 0;
+          let rCenter = 0,
+            gCenter = 0,
+            bCenter = 0,
+            centerCount = 0;
+
+          for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+              const idx = (y * size + x) * 4;
+              const isEdge = x <= 2 || x >= size - 3 || y <= 2 || y >= size - 3;
+              if (isEdge) {
+                rEdge += data[idx];
+                gEdge += data[idx + 1];
+                bEdge += data[idx + 2];
+                edgeCount++;
+              } else if (x >= 10 && x <= 22 && y >= 10 && y <= 22) {
+                rCenter += data[idx];
+                gCenter += data[idx + 1];
+                bCenter += data[idx + 2];
+                centerCount++;
+              }
+            }
+          }
+
+          if (!edgeCount) return resolve(null);
+          const rE = rEdge / edgeCount;
+          const gE = gEdge / edgeCount;
+          const bE = bEdge / edgeCount;
+          const edgeHex = rgbToHex(rE, gE, bE);
+          const accentHex = centerCount
+            ? rgbToHex(rCenter / centerCount, gCenter / centerCount, bCenter / centerCount)
+            : rgbToHex(Math.min(255, rE + 40), Math.min(255, gE + 40), Math.min(255, bE + 40));
+          const luma = 0.299 * rE + 0.587 * gE + 0.114 * bE;
+          const contrastHex = luma > 145 ? '#141418' : '#FAF7F2';
+          resolve({ edgeHex, accentHex, contrastHex });
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+  };
+
+  // AI Full-Hoodie Generator: fetches artwork, samples its REAL colors, and styles the entire hoodie to match!
   const handleAiPromptGenerate = async () => {
     if (!aiPrompt.trim()) {
       Alert.alert('Enter an AI Prompt', 'Describe the hoodie theme you want AI to design.');
@@ -357,15 +423,22 @@ export default function CustomHoodieStudioScreen() {
       const data = await generateAiHoodieDesign(aiPrompt.trim());
       setArtBase64(undefined);
       setArtUrl(data.artworkUrl);
+
+      // Sample REAL colors from the fetched artwork so the hoodie matches the photo 100%!
+      const sampled = data.artworkUrl ? await sampleImageColors(data.artworkUrl) : null;
+      const finalPrimary = sampled ? sampled.edgeHex : data.primaryHex;
+      const finalSecondary = sampled ? sampled.accentHex : data.secondaryHex;
+      const finalContrast = sampled ? sampled.contrastHex : data.contrastHex;
+
       setColorMode(data.useGradient ? 'gradient' : 'solid');
-      setCustomHex(data.primaryHex);
-      setGradientEndHex(data.secondaryHex);
+      setCustomHex(finalPrimary);
+      setGradientEndHex(finalSecondary);
       setGradientAngle(data.gradientAngle);
-      setPatternAccentHex(data.contrastHex);
+      setPatternAccentHex(finalContrast);
       setPattern(data.pattern);
-      setObjects(data.objects);
+      setObjects(data.objects.map((o) => ({ ...o, color: finalContrast })));
       setSelectedObjectId(null);
-      setAiMatchedSwatches([data.primaryHex, data.secondaryHex, data.contrastHex]);
+      setAiMatchedSwatches([finalPrimary, finalSecondary, finalContrast]);
       if (data.suggestedTitle) {
         setTitle(data.suggestedTitle);
       }
@@ -709,26 +782,35 @@ export default function CustomHoodieStudioScreen() {
                 </View>
               ) : null}
 
-              {/* Layer 3: Movable Print Photo */}
+              {/* Layer 3: Movable Print Photo with Feathered Radial Mask (Zero hard square edges!) */}
               {artUrl ? (
                 <Pressable
                   onPress={handleSampleFromArtwork}
-                  style={{
-                    position: 'absolute',
-                    left: `${artX}%`,
-                    top: `${artY}%`,
-                    width: Math.round(92 * scale),
-                    height: Math.round(92 * scale),
-                    marginLeft: -Math.round((92 * scale) / 2),
-                    marginTop: -Math.round((92 * scale) / 2),
-                    borderRadius: 10,
-                    overflow: 'hidden',
-                    borderWidth: eyedropperMode ? 2 : 0,
-                    borderColor: colors.gold,
-                  }}>
+                  style={[
+                    {
+                      position: 'absolute',
+                      left: `${artX}%`,
+                      top: `${artY}%`,
+                      width: Math.round(104 * scale),
+                      height: Math.round(104 * scale),
+                      marginLeft: -Math.round((104 * scale) / 2),
+                      marginTop: -Math.round((104 * scale) / 2),
+                      overflow: 'hidden',
+                      borderWidth: eyedropperMode ? 2 : 0,
+                      borderColor: colors.gold,
+                    },
+                    process.env.EXPO_OS === 'web' && !eyedropperMode
+                      ? ({
+                          maskImage:
+                            'radial-gradient(ellipse 68% 68% at 50% 50%, black 46%, transparent 96%)',
+                          WebkitMaskImage:
+                            'radial-gradient(ellipse 68% 68% at 50% 50%, black 46%, transparent 96%)',
+                        } as Record<string, unknown>)
+                      : { borderRadius: 24 },
+                  ]}>
                   <Image
                     source={{ uri: artUrl }}
-                    style={{ width: '100%', height: '100%', opacity: 0.94 }}
+                    style={{ width: '100%', height: '100%', opacity: 0.96 }}
                     contentFit="cover"
                   />
                 </Pressable>

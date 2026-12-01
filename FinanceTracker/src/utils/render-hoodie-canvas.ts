@@ -101,20 +101,36 @@ export async function renderHoodieToPngBase64(params: {
     ctx.restore();
   }
 
-  // 3. Artwork Photo Print
+  // 3. Artwork Photo Print with Soft Radial Feather Mask (Zero hard square edges!)
   if (params.artUrl) {
     const artImg = await loadBrowserImage(params.artUrl);
     if (artImg) {
-      const box = Math.round(180 * params.artScale);
+      const box = Math.round(205 * params.artScale);
       const ax = (params.artX / 100) * size - box / 2;
       const ay = (params.artY / 100) * size - box / 2;
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(ax, ay, box, box, 20);
-      ctx.clip();
-      ctx.globalAlpha = 0.94;
-      ctx.drawImage(artImg, ax, ay, box, box);
-      ctx.restore();
+
+      const artCanvas = document.createElement('canvas');
+      artCanvas.width = box;
+      artCanvas.height = box;
+      const actx = artCanvas.getContext('2d');
+      if (actx) {
+        actx.drawImage(artImg, 0, 0, box, box);
+        actx.globalCompositeOperation = 'destination-in';
+        const radial = actx.createRadialGradient(
+          box / 2,
+          box / 2,
+          box * 0.24,
+          box / 2,
+          box / 2,
+          box * 0.5
+        );
+        radial.addColorStop(0, 'rgba(0,0,0,1)');
+        radial.addColorStop(0.62, 'rgba(0,0,0,0.92)');
+        radial.addColorStop(1, 'rgba(0,0,0,0)');
+        actx.fillStyle = radial;
+        actx.fillRect(0, 0, box, box);
+        ctx.drawImage(artCanvas, ax, ay, box, box);
+      }
     }
   }
 

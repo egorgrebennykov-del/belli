@@ -159,7 +159,7 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     light = 20;
     secondaryOffset = 32;
     pattern = 'acid';
-    emblem = '🔥';
+    emblem = '✴';
     sleeveTag = 'DRGN';
   } else if (p.includes('car') || p.includes('motorcycle') || p.includes('speed')) {
     hue = 225;
@@ -167,7 +167,7 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     light = 16;
     secondaryOffset = 140;
     pattern = 'grid';
-    emblem = '⚡';
+    emblem = '///';
     sleeveTag = 'TURBO';
   } else if (p.includes('ocean') || p.includes('blue') || p.includes('wave') || p.includes('ice')) {
     hue = 206;
@@ -175,7 +175,7 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     light = 22;
     secondaryOffset = 28;
     pattern = 'aurora';
-    emblem = '〰';
+    emblem = '◈';
     sleeveTag = 'WAVE';
   } else if (p.includes('cyber') || p.includes('neon') || p.includes('purple')) {
     hue = 268;
@@ -183,7 +183,7 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     light = 22;
     secondaryOffset = 52;
     pattern = 'grid';
-    emblem = '⚡';
+    emblem = '❖';
     sleeveTag = 'CYBER';
   } else if (p.includes('forest') || p.includes('green') || p.includes('snake')) {
     hue = 152;
@@ -199,7 +199,7 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     light = 24;
     secondaryOffset = 22;
     pattern = 'speckle';
-    emblem = '👑';
+    emblem = '✧';
     sleeveTag = 'GOLD';
   } else if (p.includes('pink') || p.includes('flower') || p.includes('anime')) {
     hue = 326;
@@ -207,7 +207,7 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     light = 28;
     secondaryOffset = 38;
     pattern = 'aurora';
-    emblem = '♥';
+    emblem = '✕';
     sleeveTag = 'TOKYO';
   } else if (p.includes('space') || p.includes('moon') || p.includes('star')) {
     hue = 248;
@@ -215,7 +215,7 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     light = 14;
     secondaryOffset = 45;
     pattern = 'speckle';
-    emblem = '☾';
+    emblem = '☉';
     sleeveTag = 'COSMO';
   } else if (p.includes('white') || p.includes('minimal') || p.includes('angel')) {
     hue = 240;
