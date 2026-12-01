@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import * as WebBrowser from 'expo-web-browser';
 import { Link, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { BelliButton, BelliStateView } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
+import { deleteStoredHoodie } from '@/services/hoodie-storage';
 import { deleteNhostProduct, fetchNhostProductById } from '@/services/nhost';
-import { deletePrintifyProduct } from '@/services/printify';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 
 const SIZES = ['XS', 'S', 'M', 'L', 'XL'] as const;
@@ -20,9 +19,8 @@ export default function ProductDetailsScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { accessToken, isAuthenticated, hasRole, biometricsEnabled, authenticateWithBiometrics } =
+  const { accessToken, isAuthenticated, biometricsEnabled, authenticateWithBiometrics } =
     useAuth();
-  const isPrivileged = hasRole('VIP') || hasRole('Admin') || hasRole('Developer');
   const { favoriteIds, toggleFavorite, addToBag } = useBag();
 
   const [selectedSize, setSelectedSize] = useState<string>('M');
@@ -40,8 +38,8 @@ export default function ProductDetailsScreen() {
 
   const deleteMutation = useMutation({
     mutationFn: () => {
-      if (String(id).startsWith('printify-') && process.env.EXPO_OS === 'web') {
-        return deletePrintifyProduct(String(id));
+      if (String(id).startsWith('custom-') && process.env.EXPO_OS === 'web') {
+        return deleteStoredHoodie(String(id));
       }
       if (!accessToken) throw new Error('Authentication required');
       return deleteNhostProduct(accessToken, String(id));
@@ -102,18 +100,6 @@ export default function ProductDetailsScreen() {
   }
 
   const isFavorite = favoriteIds.includes(product.id);
-
-  const supplierUrl = product.id.startsWith('printify-')
-    ? `https://printify.com/app/store/products/${product.id.replace(/^printify-/, '')}`
-    : 'https://printify.com/app/products/92/awdis/unisex-college-hoodie';
-
-  const handleOpenSupplier = async () => {
-    if (process.env.EXPO_OS === 'web') {
-      await Linking.openURL(supplierUrl);
-      return;
-    }
-    await WebBrowser.openBrowserAsync(supplierUrl);
-  };
 
   return (
     <>
@@ -200,19 +186,7 @@ export default function ProductDetailsScreen() {
             <View style={{ flexDirection: 'row', gap: spacing.sm }}>
               {SIZES.map((size) => {
                 const active = selectedSize === size;
-                const supplierUrl = product.id.startsWith('printify-')
-    ? `https://printify.com/app/store/products/${product.id.replace(/^printify-/, '')}`
-    : 'https://printify.com/app/products/92/awdis/unisex-college-hoodie';
-
-  const handleOpenSupplier = async () => {
-    if (process.env.EXPO_OS === 'web') {
-      await Linking.openURL(supplierUrl);
-      return;
-    }
-    await WebBrowser.openBrowserAsync(supplierUrl);
-  };
-
-  return (
+                return (
                   <Pressable
                     key={size}
                     onPress={() => setSelectedSize(size)}
@@ -252,12 +226,47 @@ export default function ProductDetailsScreen() {
             }}
           />
 
-          {isPrivileged ? (
-            <BelliButton
-              title="↗ Open on Supplier Site (Printify)"
-              variant="secondary"
-              onPress={handleOpenSupplier}
-            />
+          {product.primary_hex ? (
+            <View
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: colors.border,
+                padding: spacing.md,
+                gap: spacing.xs,
+              }}>
+              <Text style={[typography.micro, { color: colors.accent }]}>
+                ✦ SAVED HOODIE SPECS & RGB
+              </Text>
+              <Text style={[typography.caption, { color: colors.text }]}>
+                Primary: {product.primary_hex}
+                {product.primary_r !== undefined
+                  ? ` · RGB(${product.primary_r}, ${product.primary_g}, ${product.primary_b})`
+                  : ''}
+              </Text>
+              {product.secondary_hex ? (
+                <Text style={[typography.caption, { color: colors.text }]}>
+                  Gradient To: {product.secondary_hex}
+                  {product.secondary_r !== undefined
+                    ? ` · RGB(${product.secondary_r}, ${product.secondary_g}, ${product.secondary_b})`
+                    : ''}
+                  {product.gradient_angle !== undefined ? ` (${product.gradient_angle}°)` : ''}
+                </Text>
+              ) : null}
+              {product.artwork_image ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 4 }}>
+                  <Image
+                    source={{ uri: product.artwork_image }}
+                    style={{ width: 44, height: 44, borderRadius: radius.sm }}
+                    contentFit="cover"
+                  />
+                  <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                    Saved print artwork in storage
+                  </Text>
+                </View>
+              ) : null}
+            </View>
           ) : null}
 
           {isAuthenticated ? (

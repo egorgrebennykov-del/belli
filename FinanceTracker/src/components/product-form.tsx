@@ -22,7 +22,7 @@ import {
   createNhostProduct,
   updateNhostProduct,
 } from '@/services/nhost';
-import { createPrintifyProduct } from '@/services/printify';
+import { saveHoodieToProjectStorage } from '@/services/hoodie-storage';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 import { validateProductForm } from '@/utils/validation';
 
@@ -75,16 +75,31 @@ export function ProductForm({
 
       if (mode === 'create') {
         if (process.env.EXPO_OS === 'web') {
-          const printifyCreated = await createPrintifyProduct({
+          const saved = await saveHoodieToProjectStorage({
             title: payload.title,
-            description: payload.description,
+            brand: payload.brand,
+            category: payload.category,
             price: payload.price,
-            image: payload.image,
+            description: payload.description,
+            color_mode: 'solid',
+            primary_hex: '#141418',
+            primary_r: 20,
+            primary_g: 20,
+            primary_b: 24,
+            gradient_angle: 135,
+            fabric_pattern: 'solid',
+            print_side: 'front',
+            artwork_x: 50,
+            artwork_y: 46,
+            artwork_scale: 0.78,
+            selected_size: 'M',
+            objects_json: [],
+            artworkUrl: payload.image,
           });
-          if (accessToken) {
+          if (accessToken && !accessToken.startsWith('wavie-vip-token-')) {
             await createNhostProduct(accessToken, payload).catch(() => {});
           }
-          return printifyCreated;
+          return saved.product;
         }
         if (!accessToken) {
           throw new Error('Sign in on Wavie Club to publish hoodies on mobile.');

@@ -1,0 +1,159 @@
+import { HoodieObjectLayer, HoodiePattern } from '@/utils/ai-designer';
+
+function loadBrowserImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.crossOrigin = 'Anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+export async function renderHoodieToPngBase64(params: {
+  position: 'front' | 'back';
+  colorMode: 'solid' | 'gradient';
+  primaryHex: string;
+  secondaryHex: string;
+  gradientAngle: number;
+  pattern: HoodiePattern;
+  patternAccentHex: string;
+  artUrl: string | null;
+  artX: number;
+  artY: number;
+  artScale: number;
+  objects: HoodieObjectLayer[];
+}): Promise<string | undefined> {
+  if (process.env.EXPO_OS !== 'web' || typeof document === 'undefined') {
+    return undefined;
+  }
+
+  const size = 600;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+
+  // 1. Base Fill (Solid or Linear Gradient)
+  if (params.colorMode === 'gradient') {
+    const rad = ((params.gradientAngle - 90) * Math.PI) / 180;
+    const cx = size / 2;
+    const cy = size / 2;
+    const r = size * 0.65;
+    const grad = ctx.createLinearGradient(
+      cx - Math.cos(rad) * r,
+      cy - Math.sin(rad) * r,
+      cx + Math.cos(rad) * r,
+      cy + Math.sin(rad) * r
+    );
+    grad.addColorStop(0, params.primaryHex);
+    grad.addColorStop(1, params.secondaryHex);
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = params.primaryHex;
+  }
+  ctx.fillRect(0, 0, size, size);
+
+  // 2. Optional Fabric Pattern
+  if (params.pattern !== 'solid') {
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    if (params.pattern === 'aurora') {
+      ctx.fillStyle = params.patternAccentHex;
+      ctx.beginPath();
+      ctx.ellipse(size * 0.5, size * 0.5, size * 0.42, size * 0.34, 0.48, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (params.pattern === 'grid') {
+      ctx.strokeStyle = params.patternAccentHex;
+      ctx.lineWidth = 2;
+      const step = size / 6;
+      for (let i = 0; i <= 6; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * step, 0);
+        ctx.lineTo(i * step, size);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i * step);
+        ctx.lineTo(size, i * step);
+        ctx.stroke();
+      }
+    } else if (params.pattern === 'acid') {
+      ctx.strokeStyle = params.patternAccentHex;
+      ctx.lineWidth = 36;
+      ctx.setLineDash([28, 18]);
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size * 0.36, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (params.pattern === 'speckle') {
+      ctx.fillStyle = params.patternAccentHex;
+      ctx.font = 'bold 28px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let row = 1; row <= 4; row++) {
+        for (let col = 1; col <= 4; col++) {
+          ctx.fillText('✦', (col * size) / 5, (row * size) / 5);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // 3. Artwork Photo Print
+  if (params.artUrl) {
+    const artImg = await loadBrowserImage(params.artUrl);
+    if (artImg) {
+      const box = Math.round(180 * params.artScale);
+      const ax = (params.artX / 100) * size - box / 2;
+      const ay = (params.artY / 100) * size - box / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(ax, ay, box, box, 20);
+      ctx.clip();
+      ctx.globalAlpha = 0.94;
+      ctx.drawImage(artImg, ax, ay, box, box);
+      ctx.restore();
+    }
+  }
+
+  // 4. All-Over Text & Symbol Objects
+  for (const obj of params.objects) {
+    ctx.save();
+    const ox = (obj.x / 100) * size;
+    const oy = (obj.y / 100) * size;
+    ctx.translate(ox, oy);
+    ctx.rotate((obj.rotation * Math.PI) / 180);
+    ctx.fillStyle = obj.color;
+    ctx.font = `900 ${Math.round(obj.size * 1.95)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(obj.content, 0, 0);
+    ctx.restore();
+  }
+
+  // 5. Inverted Cutout Mask (Clips everything strictly to the hoodie silhouette!)
+  const cutoutImg = await loadBrowserImage(
+    params.position === 'front'
+      ? '/mockups/hoodie-front-cutout.png'
+      : '/mockups/hoodie-back-cutout.png'
+  );
+  if (cutoutImg) {
+    ctx.drawImage(cutoutImg, 12, 12, size - 24, size - 24);
+  }
+
+  // 6. Realistic Fabric Folds & Shadows
+  const shadeImg = await loadBrowserImage(
+    params.position === 'front'
+      ? '/mockups/hoodie-front-shade.png'
+      : '/mockups/hoodie-back-shade.png'
+  );
+  if (shadeImg) {
+    ctx.drawImage(shadeImg, 12, 12, size - 24, size - 24);
+  }
+
+  try {
+    return canvas.toDataURL('image/png');
+  } catch {
+    return undefined;
+  }
+}

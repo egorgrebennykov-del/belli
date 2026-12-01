@@ -115,7 +115,42 @@ export default function BagScreen() {
                   </Text>
                   <Text style={[typography.caption, { color: colors.textSecondary }]}>
                     Size: {entry.size}
+                    {entry.product.print_side ? ` · ${entry.product.print_side.toUpperCase()}` : ''}
+                    {entry.product.fabric_pattern && entry.product.fabric_pattern !== 'solid'
+                      ? ` · ${entry.product.fabric_pattern}`
+                      : ''}
                   </Text>
+                  {entry.product.primary_hex ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View
+                        style={{
+                          width: 14,
+                          height: 14,
+                          borderRadius: 7,
+                          backgroundColor: entry.product.primary_hex,
+                          borderWidth: 1,
+                          borderColor: colors.borderStrong,
+                        }}
+                      />
+                      {entry.product.secondary_hex ? (
+                        <View
+                          style={{
+                            width: 14,
+                            height: 14,
+                            borderRadius: 7,
+                            backgroundColor: entry.product.secondary_hex,
+                            borderWidth: 1,
+                            borderColor: colors.borderStrong,
+                          }}
+                        />
+                      ) : null}
+                      <Text style={[typography.micro, { color: colors.textMuted }]}>
+                        {entry.product.primary_r !== undefined
+                          ? `RGB(${entry.product.primary_r},${entry.product.primary_g},${entry.product.primary_b})`
+                          : entry.product.primary_hex}
+                      </Text>
+                    </View>
+                  ) : null}
                   <Text style={[typography.price, { color: colors.accent }]}>
                     ${(Number(entry.product.price) * entry.quantity).toFixed(2)}
                   </Text>

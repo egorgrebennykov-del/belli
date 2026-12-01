@@ -1,4 +1,4 @@
--- Wavie Hoodie Store Schema for Nhost Postgres
+-- Wavie Hoodie Store Schema for Nhost Postgres (with full custom design & RGB metadata)
 -- Run in Nhost Dashboard -> Database -> SQL Editor
 
 DROP TABLE IF EXISTS public.products CASCADE;
@@ -13,12 +13,33 @@ CREATE TABLE public.products (
   stock integer NOT NULL DEFAULT 12 CHECK (stock >= 0),
   description text NOT NULL,
   image text NOT NULL,
+  artwork_image text NULL,
   featured boolean NOT NULL DEFAULT false,
+  color_mode text NOT NULL DEFAULT 'solid',
+  primary_hex text NOT NULL DEFAULT '#141418',
+  primary_r integer NOT NULL DEFAULT 20,
+  primary_g integer NOT NULL DEFAULT 20,
+  primary_b integer NOT NULL DEFAULT 24,
+  secondary_hex text NULL,
+  secondary_r integer NULL,
+  secondary_g integer NULL,
+  secondary_b integer NULL,
+  gradient_angle integer NOT NULL DEFAULT 135,
+  fabric_pattern text NOT NULL DEFAULT 'solid',
+  print_side text NOT NULL DEFAULT 'front',
+  artwork_x integer NOT NULL DEFAULT 50,
+  artwork_y integer NOT NULL DEFAULT 46,
+  artwork_scale numeric(4, 2) NOT NULL DEFAULT 0.78,
+  selected_size text NOT NULL DEFAULT 'M',
+  objects_json jsonb NOT NULL DEFAULT '[]'::jsonb,
   user_id uuid NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-INSERT INTO public.products (title, brand, category, price, rating, stock, description, image, featured)
+INSERT INTO public.products (
+  title, brand, category, price, rating, stock, description, image, featured,
+  color_mode, primary_hex, primary_r, primary_g, primary_b
+)
 VALUES
   (
     'Wavie Cloud Fleece Hoodie',
@@ -29,7 +50,8 @@ VALUES
     18,
     '480gsm brushed cotton-fleece oversized hoodie in warm cream with lavender drawcords and dropped shoulders.',
     'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=800&q=80',
-    true
+    true,
+    'solid', '#F7F5F0', 247, 245, 240
   ),
   (
     'Midnight Obsidian Box Hoodie',
@@ -40,7 +62,8 @@ VALUES
     12,
     'Ultra-heavy 520gsm French terry boxy hoodie in deep obsidian black with double-lined structured hood.',
     'https://images.unsplash.com/photo-1578768079052-aa76e52ff62e?auto=format&fit=crop&w=800&q=80',
-    true
+    true,
+    'solid', '#141418', 20, 20, 24
   ),
   (
     'Electric Lavender Zip Hoodie',
@@ -51,7 +74,8 @@ VALUES
     15,
     'Two-way metallic zipper hoodie in washed violet-lavender with ribbed cuffs and kangaroo pockets.',
     'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?auto=format&fit=crop&w=800&q=80',
-    true
+    true,
+    'solid', '#8B72FF', 139, 114, 255
   ),
   (
     'Starlight Graphic Pullover',
@@ -62,7 +86,8 @@ VALUES
     9,
     'Limited puff-print starlight emblem on vintage-washed charcoal fleece with relaxed streetwear drape.',
     'https://images.unsplash.com/photo-1509942774463-acf339cf87d5?auto=format&fit=crop&w=800&q=80',
-    true
+    true,
+    'solid', '#3B3D45', 59, 61, 69
   ),
   (
     'Heather Ash Cropped Hoodie',
@@ -73,7 +98,8 @@ VALUES
     20,
     'Raw-hem cropped silhouette in soft heather grey fleece, designed for effortless layering.',
     'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=800&q=80',
-    false
+    false,
+    'solid', '#9EA1A8', 158, 161, 168
   ),
   (
     'Oatmeal Heavyweight Crew-Hood',
@@ -84,5 +110,6 @@ VALUES
     16,
     '500gsm organic cotton fleece in warm oatmeal cream with zero-drawcord minimalist hood.',
     'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?auto=format&fit=crop&w=800&q=80',
-    false
+    false,
+    'solid', '#E6DFD3', 230, 223, 211
   );

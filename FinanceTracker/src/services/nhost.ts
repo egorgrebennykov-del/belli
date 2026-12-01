@@ -1,5 +1,6 @@
 import { WAVIE_HOODIES } from '@/data/hoodies';
-import { fetchPrintifyProductById, fetchPrintifyProducts } from '@/services/printify';
+import { fetchStoredHoodieById, fetchStoredHoodies } from '@/services/hoodie-storage';
+import { HoodieObjectLayer } from '@/utils/ai-designer';
 import { hashPassword } from '@/utils/crypto';
 
 const SUBDOMAIN = process.env.EXPO_PUBLIC_NHOST_SUBDOMAIN || 'ylllixqgmpirlkpdujwc';
@@ -41,7 +42,25 @@ export interface BoutiqueProduct {
   stock: number;
   description: string;
   image: string;
+  artwork_image?: string | null;
   featured: boolean;
+  color_mode?: 'solid' | 'gradient';
+  primary_hex?: string;
+  primary_r?: number;
+  primary_g?: number;
+  primary_b?: number;
+  secondary_hex?: string | null;
+  secondary_r?: number | null;
+  secondary_g?: number | null;
+  secondary_b?: number | null;
+  gradient_angle?: number;
+  fabric_pattern?: string;
+  print_side?: 'front' | 'back';
+  artwork_x?: number;
+  artwork_y?: number;
+  artwork_scale?: number;
+  selected_size?: string;
+  objects_json?: HoodieObjectLayer[];
   created_at?: string;
 }
 
@@ -199,7 +218,7 @@ async function graphqlRequest<T>(
   return json.data as T;
 }
 
-const PRODUCT_FIELDS = `
+const BASIC_PRODUCT_FIELDS = `
   id
   title
   brand
@@ -213,9 +232,31 @@ const PRODUCT_FIELDS = `
   created_at
 `;
 
-function filterLocalHoodies(category: string, search: string): BoutiqueProduct[] {
+const RICH_PRODUCT_FIELDS = `
+  ${BASIC_PRODUCT_FIELDS}
+  artwork_image
+  color_mode
+  primary_hex
+  primary_r
+  primary_g
+  primary_b
+  secondary_hex
+  secondary_r
+  secondary_g
+  secondary_b
+  gradient_angle
+  fabric_pattern
+  print_side
+  artwork_x
+  artwork_y
+  artwork_scale
+  selected_size
+  objects_json
+`;
+
+function filterList(items: BoutiqueProduct[], category: string, search: string): BoutiqueProduct[] {
   const q = search.trim().toLowerCase();
-  return WAVIE_HOODIES.filter((item) => {
+  return items.filter((item) => {
     const matchesCat = !category || category === 'All' || item.category === category;
     const matchesSearch =
       !q ||
@@ -231,8 +272,8 @@ export async function fetchNhostProducts(
   category: string = 'All',
   search: string = ''
 ): Promise<BoutiqueProduct[]> {
-  // Include live Printify shop products when running with Expo server API routes
-  const printifyProducts = process.env.EXPO_OS === 'web' ? await fetchPrintifyProducts() : [];
+  const storedCustom = process.env.EXPO_OS === 'web' ? await fetchStoredHoodies() : [];
+  const filteredStored = filterList(storedCustom, category, search);
 
   try {
     const where: Record<string, unknown> = {};
@@ -246,7 +287,7 @@ export async function fetchNhostProducts(
     const query = `
       query GetProducts($where: products_bool_exp) {
         products(where: $where, order_by: { created_at: desc }) {
-          ${PRODUCT_FIELDS}
+          ${BASIC_PRODUCT_FIELDS}
         }
       }
     `;
@@ -256,16 +297,13 @@ export async function fetchNhostProducts(
       { where },
       accessToken
     );
-    const combined = [...printifyProducts, ...data.products];
+    const combined = [...filteredStored, ...data.products];
     if (combined.length > 0) {
       return combined;
     }
-    return filterLocalHoodies(category, search);
+    return [...filteredStored, ...filterList(WAVIE_HOODIES, category, search)];
   } catch {
-    if (printifyProducts.length > 0) {
-      return [...printifyProducts, ...filterLocalHoodies(category, search)];
-    }
-    return filterLocalHoodies(category, search);
+    return [...filteredStored, ...filterList(WAVIE_HOODIES, category, search)];
   }
 }
 
@@ -277,16 +315,16 @@ export async function fetchNhostProductById(
     return WAVIE_HOODIES.find((item) => item.id === id) ?? null;
   }
 
-  if (id.startsWith('printify-') && process.env.EXPO_OS === 'web') {
-    const p = await fetchPrintifyProductById(id);
-    if (p) return p;
+  if (id.startsWith('custom-') && process.env.EXPO_OS === 'web') {
+    const stored = await fetchStoredHoodieById(id);
+    if (stored) return stored;
   }
 
   try {
     const query = `
       query GetProductById($id: uuid!) {
         products_by_pk(id: $id) {
-          ${PRODUCT_FIELDS}
+          ${BASIC_PRODUCT_FIELDS}
         }
       }
     `;
@@ -306,20 +344,47 @@ export async function createNhostProduct(
   accessToken: string,
   input: ProductInput
 ): Promise<BoutiqueProduct> {
-  const query = `
-    mutation InsertProduct($object: products_insert_input!) {
+  // Try rich insert (with RGB, gradient, pattern, objects_json) first; fallback to basic fields if DB not migrated yet
+  const richQuery = `
+    mutation InsertRichProduct($object: products_insert_input!) {
       insert_products_one(object: $object) {
-        ${PRODUCT_FIELDS}
+        ${RICH_PRODUCT_FIELDS}
       }
     }
   `;
 
-  const data = await graphqlRequest<{ insert_products_one: BoutiqueProduct }>(
-    query,
-    { object: input },
-    accessToken
-  );
-  return data.insert_products_one;
+  try {
+    const data = await graphqlRequest<{ insert_products_one: BoutiqueProduct }>(
+      richQuery,
+      { object: input },
+      accessToken
+    );
+    return data.insert_products_one;
+  } catch {
+    const basicObject = {
+      title: input.title,
+      brand: input.brand,
+      category: input.category,
+      price: input.price,
+      stock: input.stock,
+      description: input.description,
+      image: input.image,
+      featured: input.featured,
+    };
+    const basicQuery = `
+      mutation InsertProduct($object: products_insert_input!) {
+        insert_products_one(object: $object) {
+          ${BASIC_PRODUCT_FIELDS}
+        }
+      }
+    `;
+    const data = await graphqlRequest<{ insert_products_one: BoutiqueProduct }>(
+      basicQuery,
+      { object: basicObject },
+      accessToken
+    );
+    return data.insert_products_one;
+  }
 }
 
 export async function updateNhostProduct(
@@ -330,7 +395,7 @@ export async function updateNhostProduct(
   const query = `
     mutation UpdateProduct($id: uuid!, $set: products_set_input!) {
       update_products_by_pk(pk_columns: { id: $id }, _set: $set) {
-        ${PRODUCT_FIELDS}
+        ${BASIC_PRODUCT_FIELDS}
       }
     }
   `;

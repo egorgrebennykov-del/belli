@@ -17,19 +17,17 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliButton, BelliInput } from '@/components/belli-ui';
+import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
-import {
-  createCustomPrintifyHoodie,
-  DEFAULT_STUDIO_OPTIONS,
-  fetchPrintifyStudioOptions,
-  StudioColorOption,
-} from '@/services/printify';
+import { saveHoodieToProjectStorage } from '@/services/hoodie-storage';
+import { createNhostProduct } from '@/services/nhost';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 import {
   generateAiHoodieDesign,
   HoodieObjectLayer,
   HoodiePattern,
 } from '@/utils/ai-designer';
+import { renderHoodieToPngBase64 } from '@/utils/render-hoodie-canvas';
 
 export type { HoodiePattern };
 
@@ -125,37 +123,12 @@ function rgbToHex(r: number, g: number, b: number): string {
   );
 }
 
-function findClosestSupplierColor(
-  targetHex: string,
-  supplierColors: StudioColorOption[]
-): StudioColorOption {
-  const target = hexToRgb(targetHex);
-  let best = supplierColors[0];
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (const c of supplierColors) {
-    const rgb = hexToRgb(c.hex);
-    const dist =
-      (target.r - rgb.r) ** 2 + (target.g - rgb.g) ** 2 + (target.b - rgb.b) ** 2;
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = c;
-    }
-  }
-  return best;
-}
-
 export default function CustomHoodieStudioScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { accessToken } = useAuth();
   const { addToBag } = useBag();
-
-  const { data: studioOptions = DEFAULT_STUDIO_OPTIONS } = useQuery({
-    queryKey: ['printify-studio-options'],
-    queryFn: fetchPrintifyStudioOptions,
-    initialData: DEFAULT_STUDIO_OPTIONS,
-    staleTime: 1000 * 60 * 30,
-  });
 
   // Solid & Gradient hoodie colors
   const [colorMode, setColorMode] = useState<'solid' | 'gradient'>('solid');
@@ -211,11 +184,6 @@ export default function CustomHoodieStudioScreen() {
   useEffect(() => {
     setHexInput(editingHex);
   }, [editingHex]);
-
-  const closestSupplierColor = useMemo(() => {
-    if (!studioOptions?.colors?.length) return null;
-    return findClosestSupplierColor(customHex, studioOptions.colors);
-  }, [customHex, studioOptions]);
 
   // Screen EyeDropper or artwork pixel sampler
   const handleScreenEyedropper = async () => {
@@ -458,33 +426,101 @@ export default function CustomHoodieStudioScreen() {
 
   const syncMutation = useMutation({
     mutationFn: async () => {
-      if (!closestSupplierColor) {
-        throw new Error('Supplier colors are still loading.');
-      }
-      const variantIds = Object.values(closestSupplierColor.variants);
-      if (!variantIds.length) {
-        throw new Error('No Printify variants available for this color.');
-      }
-      const colorTag =
-        colorMode === 'gradient' ? `${customHex}→${gradientEndHex}` : customHex;
-      return createCustomPrintifyHoodie({
-        title: `${title.trim() || 'Custom Wavie Hoodie'} (${colorTag})`,
-        color: closestSupplierColor.name,
-        size: selectedSize,
+      const pRgb = hexToRgb(customHex);
+      const sRgb = colorMode === 'gradient' ? hexToRgb(gradientEndHex) : null;
+
+      // 1. Render complete hoodie preview PNG (color/gradient + pattern + artwork + objects + folds)
+      const hoodieImageBase64 = await renderHoodieToPngBase64({
         position,
-        scale,
-        price: 115,
-        variantIds,
-        imageUrl: artBase64 ? undefined : artUrl ?? undefined,
-        imageBase64: artBase64,
+        colorMode,
+        primaryHex: customHex,
+        secondaryHex: gradientEndHex,
+        gradientAngle,
+        pattern,
+        patternAccentHex,
+        artUrl,
+        artX,
+        artY,
+        artScale: scale,
+        objects,
       });
+
+      const colorSummary =
+        colorMode === 'gradient'
+          ? `Gradient ${customHex} RGB(${pRgb.r},${pRgb.g},${pRgb.b}) → ${gradientEndHex} RGB(${sRgb?.r},${sRgb?.g},${sRgb?.b}) at ${gradientAngle}°`
+          : `Solid ${customHex} RGB(${pRgb.r},${pRgb.g},${pRgb.b})`;
+
+      const description = `Custom Wavie Hoodie (${selectedSize}, ${position} print, pattern: ${pattern}). ${colorSummary}. ${objects.length} custom layer(s).`;
+
+      // 2. Save hoodie PNG + artwork PNG + metadata.json in public/storage/hoodies/<id>/
+      const saved = await saveHoodieToProjectStorage({
+        title: title.trim() || 'Custom Wavie Hoodie',
+        brand: 'Wavie Custom Studio',
+        category: 'Graphic',
+        price: 115,
+        description,
+        color_mode: colorMode,
+        primary_hex: customHex,
+        primary_r: pRgb.r,
+        primary_g: pRgb.g,
+        primary_b: pRgb.b,
+        secondary_hex: colorMode === 'gradient' ? gradientEndHex : null,
+        secondary_r: sRgb?.r ?? null,
+        secondary_g: sRgb?.g ?? null,
+        secondary_b: sRgb?.b ?? null,
+        gradient_angle: gradientAngle,
+        fabric_pattern: pattern,
+        print_side: position,
+        artwork_x: artX,
+        artwork_y: artY,
+        artwork_scale: scale,
+        selected_size: selectedSize,
+        objects_json: objects,
+        hoodieImageBase64,
+        artworkBase64: artBase64,
+        artworkUrl: artBase64 ? undefined : artUrl,
+      });
+
+      // 3. Also persist full RGB + design metadata into Nhost Postgres if signed in
+      if (accessToken && !accessToken.startsWith('wavie-vip-token-')) {
+        await createNhostProduct(accessToken, {
+          title: saved.product.title,
+          brand: saved.product.brand,
+          category: saved.product.category,
+          price: saved.product.price,
+          stock: saved.product.stock,
+          description: saved.product.description,
+          image: saved.product.image,
+          artwork_image: saved.product.artwork_image,
+          featured: true,
+          color_mode: colorMode,
+          primary_hex: customHex,
+          primary_r: pRgb.r,
+          primary_g: pRgb.g,
+          primary_b: pRgb.b,
+          secondary_hex: colorMode === 'gradient' ? gradientEndHex : null,
+          secondary_r: sRgb?.r ?? null,
+          secondary_g: sRgb?.g ?? null,
+          secondary_b: sRgb?.b ?? null,
+          gradient_angle: gradientAngle,
+          fabric_pattern: pattern,
+          print_side: position,
+          artwork_x: artX,
+          artwork_y: artY,
+          artwork_scale: scale,
+          selected_size: selectedSize,
+          objects_json: objects,
+        }).catch(() => {});
+      }
+
+      return saved;
     },
-    onSuccess: (createdProduct) => {
-      addToBag(createdProduct, selectedSize);
+    onSuccess: ({ product, storageFolder }) => {
+      addToBag(product, selectedSize);
       queryClient.invalidateQueries({ queryKey: ['nhost-products'] });
       Alert.alert(
-        'Synced with Printify ✦',
-        `"${createdProduct.title}" was created in your Printify store and added to your bag!`,
+        'Saved to Storage & Bag ✦',
+        `"${product.title}" was saved in ${storageFolder} and added to your bag!`,
         [
           { text: 'View in Bag', onPress: () => router.push('/(tabs)/bag') },
           { text: 'View Store', onPress: () => router.push('/(tabs)') },
@@ -492,7 +528,7 @@ export default function CustomHoodieStudioScreen() {
       );
     },
     onError: (err) => {
-      setSyncError(err instanceof Error ? err.message : 'Failed to sync with Printify.');
+      setSyncError(err instanceof Error ? err.message : 'Failed to save custom hoodie.');
     },
   });
 
@@ -540,13 +576,13 @@ export default function CustomHoodieStudioScreen() {
           keyboardShouldPersistTaps="handled">
           <View style={{ gap: 2 }}>
             <Text style={[typography.micro, { color: colors.accent }]}>
-              ✦ FULL-HOODIE AI STUDIO & PRINTIFY SYNC
+              ✦ WAVIE FULL-HOODIE AI STUDIO
             </Text>
             <Text style={[typography.screenTitle, { color: colors.text }]}>
               Design Your Hoodie
             </Text>
             <Text style={[typography.caption, { color: colors.textSecondary }]}>
-              Solid & Gradient · All-Over Objects · Full-Hoodie AI · Printify #92
+              Solid & Gradient · All-Over Objects · Saved to Project Storage & DB
             </Text>
           </View>
 
@@ -809,14 +845,13 @@ export default function CustomHoodieStudioScreen() {
               {colorMode === 'gradient' ? (
                 <>
                   Gradient: <Text style={{ color: colors.text, fontWeight: '700' }}>{customHex}</Text> →{' '}
-                  <Text style={{ color: colors.text, fontWeight: '700' }}>{gradientEndHex}</Text>
+                  <Text style={{ color: colors.text, fontWeight: '700' }}>{gradientEndHex}</Text> ({gradientAngle}°)
                 </>
               ) : (
                 <>
-                  Color: <Text style={{ color: colors.text, fontWeight: '700' }}>{customHex}</Text>
+                  Color: <Text style={{ color: colors.text, fontWeight: '700' }}>{customHex}</Text> · RGB({rgb.r}, {rgb.g}, {rgb.b})
                 </>
-              )}{' '}
-              · Supplier: <Text style={{ color: colors.accent }}>{closestSupplierColor?.name}</Text>
+              )}
             </Text>
           </View>
 
@@ -1756,7 +1791,7 @@ export default function CustomHoodieStudioScreen() {
           />
 
           <BelliButton
-            title="Create & Sync with Printify ($115)"
+            title="Save Custom Hoodie & Add to Bag ($115)"
             loading={syncMutation.isPending}
             onPress={() => {
               setSyncError(null);
