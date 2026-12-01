@@ -1,4 +1,15 @@
-import { HoodiePattern } from '@/app/(tabs)/studio';
+export type HoodiePattern = 'solid' | 'aurora' | 'grid' | 'speckle' | 'acid';
+
+export interface HoodieObjectLayer {
+  id: string;
+  kind: 'text' | 'symbol';
+  content: string;
+  x: number; // 0..100 (% of hoodie canvas width)
+  y: number; // 0..100 (% of hoodie canvas height)
+  size: number; // px font size (12..48)
+  rotation: number; // degrees (-45..45)
+  color: string;
+}
 
 function rgbToHex(r: number, g: number, b: number): string {
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -108,10 +119,13 @@ interface OpenverseImage {
 
 export async function generateAiHoodieDesign(userPrompt: string): Promise<{
   artworkUrl: string | null;
+  useGradient: boolean;
   primaryHex: string;
   secondaryHex: string;
   contrastHex: string;
+  gradientAngle: number;
   pattern: HoodiePattern;
+  objects: HoodieObjectLayer[];
   suggestedTitle: string;
 }> {
   const english = await translateToEnglish(userPrompt);
@@ -127,43 +141,90 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     p.includes('plain');
 
   let hue = 258;
-  let sat = 52;
+  let sat = 58;
   let light = 18;
-  let pattern: HoodiePattern = 'solid';
+  let secondaryOffset = 42;
+  let pattern: HoodiePattern = 'aurora';
+  let emblem = '✦';
+  let sleeveTag = 'WAVIE';
 
   let hash = 0;
   for (let i = 0; i < p.length; i++) {
     hash = (hash * 31 + p.charCodeAt(i)) & 0xffff;
   }
 
-  if (p.includes('dragon') || p.includes('fire') || p.includes('red') || p.includes('car')) {
+  if (p.includes('dragon') || p.includes('fire') || p.includes('red') || p.includes('demon')) {
     hue = 352;
-    sat = 60;
-    light = 18;
-  } else if (p.includes('ocean') || p.includes('blue') || p.includes('wave')) {
-    hue = 214;
-    sat = 60;
+    sat = 68;
     light = 20;
-  } else if (p.includes('cyber') || p.includes('neon') || p.includes('purple')) {
-    hue = 265;
-    sat = 64;
-    light = 20;
-  } else if (p.includes('forest') || p.includes('green') || p.includes('snake')) {
-    hue = 150;
-    sat = 54;
-    light = 18;
-  } else if (p.includes('gold') || p.includes('sun') || p.includes('tiger') || p.includes('lion')) {
-    hue = 36;
+    secondaryOffset = 32;
+    pattern = 'acid';
+    emblem = '🔥';
+    sleeveTag = 'DRGN';
+  } else if (p.includes('car') || p.includes('motorcycle') || p.includes('speed')) {
+    hue = 225;
+    sat = 62;
+    light = 16;
+    secondaryOffset = 140;
+    pattern = 'grid';
+    emblem = '⚡';
+    sleeveTag = 'TURBO';
+  } else if (p.includes('ocean') || p.includes('blue') || p.includes('wave') || p.includes('ice')) {
+    hue = 206;
     sat = 65;
     light = 22;
+    secondaryOffset = 28;
+    pattern = 'aurora';
+    emblem = '〰';
+    sleeveTag = 'WAVE';
+  } else if (p.includes('cyber') || p.includes('neon') || p.includes('purple')) {
+    hue = 268;
+    sat = 72;
+    light = 22;
+    secondaryOffset = 52;
+    pattern = 'grid';
+    emblem = '⚡';
+    sleeveTag = 'CYBER';
+  } else if (p.includes('forest') || p.includes('green') || p.includes('snake')) {
+    hue = 152;
+    sat = 58;
+    light = 18;
+    secondaryOffset = 36;
+    pattern = 'speckle';
+    emblem = '✦';
+    sleeveTag = 'WILD';
+  } else if (p.includes('gold') || p.includes('sun') || p.includes('tiger') || p.includes('lion')) {
+    hue = 34;
+    sat = 70;
+    light = 24;
+    secondaryOffset = 22;
+    pattern = 'speckle';
+    emblem = '👑';
+    sleeveTag = 'GOLD';
   } else if (p.includes('pink') || p.includes('flower') || p.includes('anime')) {
-    hue = 328;
-    sat = 55;
-    light = 26;
+    hue = 326;
+    sat = 60;
+    light = 28;
+    secondaryOffset = 38;
+    pattern = 'aurora';
+    emblem = '♥';
+    sleeveTag = 'TOKYO';
+  } else if (p.includes('space') || p.includes('moon') || p.includes('star')) {
+    hue = 248;
+    sat = 64;
+    light = 14;
+    secondaryOffset = 45;
+    pattern = 'speckle';
+    emblem = '☾';
+    sleeveTag = 'COSMO';
   } else if (p.includes('white') || p.includes('minimal') || p.includes('angel')) {
     hue = 240;
-    sat = 10;
-    light = 92;
+    sat = 12;
+    light = 90;
+    secondaryOffset = 20;
+    pattern = 'solid';
+    emblem = '✦';
+    sleeveTag = 'PURE';
   } else {
     hue = hash % 360;
   }
@@ -171,14 +232,18 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
   if (p.includes('grid') || p.includes('сетк')) pattern = 'grid';
   else if (p.includes('star') || p.includes('звезд')) pattern = 'speckle';
   else if (p.includes('acid') || p.includes('кислот')) pattern = 'acid';
-  else if (p.includes('aurora') || p.includes('градиент') || p.includes('узор')) pattern = 'aurora';
+  else if (p.includes('solid') || p.includes('однотон')) pattern = 'solid';
 
   const primaryHex = hslToHex(hue, sat, light);
-  const secondaryHex = hslToHex((hue + 38) % 360, Math.min(85, sat + 15), Math.min(60, light + 24));
-  const contrastHex = hslToHex((hue + 180) % 360, 70, 52);
+  const secondaryHex = hslToHex(
+    (hue + secondaryOffset) % 360,
+    Math.min(88, sat + 14),
+    Math.min(54, light + 22)
+  );
+  const contrastHex = light > 60 ? '#181622' : '#FAF7F2';
+  const gradientAngle = 135;
 
   let artworkUrl: string | null = null;
-
   if (!wantsNoPhoto) {
     const cleanQ =
       english
@@ -188,17 +253,50 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     const res = await fetch(
       `https://api.openverse.org/v1/images/?q=${encodeURIComponent(cleanQ)}&page_size=15`
     );
-    if (!res.ok) {
-      throw new Error(`Image search error (${res.status})`);
+    if (res.ok) {
+      const data = (await res.json()) as { results?: OpenverseImage[] };
+      const valid = (data.results ?? []).filter((item) => item.thumbnail || item.url);
+      if (valid.length > 0) {
+        const chosen = valid[Math.floor(Math.random() * Math.min(8, valid.length))];
+        artworkUrl = chosen.thumbnail || chosen.url!;
+      }
     }
-    const data = (await res.json()) as { results?: OpenverseImage[] };
-    const valid = (data.results ?? []).filter((item) => item.thumbnail || item.url);
-    if (valid.length === 0) {
-      throw new Error(`No artwork found for "${cleanQ}". Try another description.`);
-    }
-    const chosen = valid[Math.floor(Math.random() * Math.min(8, valid.length))];
-    artworkUrl = chosen.thumbnail || chosen.url!;
   }
+
+  // AI places matching streetwear accents across sleeves, hood, and lower pocket!
+  const now = Date.now();
+  const objects: HoodieObjectLayer[] = [
+    {
+      id: `ai-obj-${now}-1`,
+      kind: 'symbol',
+      content: emblem,
+      x: 20, // left sleeve
+      y: 52,
+      size: 20,
+      rotation: -18,
+      color: contrastHex,
+    },
+    {
+      id: `ai-obj-${now}-2`,
+      kind: 'symbol',
+      content: emblem,
+      x: 80, // right sleeve
+      y: 52,
+      size: 20,
+      rotation: 18,
+      color: contrastHex,
+    },
+    {
+      id: `ai-obj-${now}-3`,
+      kind: 'text',
+      content: sleeveTag,
+      x: 50, // lower pocket / hem branding
+      y: 74,
+      size: 13,
+      rotation: 0,
+      color: contrastHex,
+    },
+  ];
 
   const cleanTitle = userPrompt
     .trim()
@@ -207,10 +305,13 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
 
   return {
     artworkUrl,
+    useGradient: !p.includes('однотон') && !p.includes('solid'),
     primaryHex,
     secondaryHex,
     contrastHex,
+    gradientAngle,
     pattern,
+    objects,
     suggestedTitle: cleanTitle ? `Wavie AI: ${cleanTitle}` : 'Wavie AI Custom Hoodie',
   };
 }

@@ -16,7 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BelliButton, BelliInput, BelliStateView } from '@/components/belli-ui';
+import { BelliButton, BelliInput } from '@/components/belli-ui';
 import { useBag } from '@/context/bag-context';
 import {
   createCustomPrintifyHoodie,
@@ -25,7 +25,13 @@ import {
   StudioColorOption,
 } from '@/services/printify';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
-import { generateAiHoodieDesign } from '@/utils/ai-designer';
+import {
+  generateAiHoodieDesign,
+  HoodieObjectLayer,
+  HoodiePattern,
+} from '@/utils/ai-designer';
+
+export type { HoodiePattern };
 
 const ARTWORK_PRESETS = [
   {
@@ -43,6 +49,14 @@ const ARTWORK_PRESETS = [
     url: 'https://images.unsplash.com/photo-1557672172-298e090bd0f1?auto=format&fit=crop&w=600&q=80',
     palette: ['#3B123C', '#EC4899', '#F59E0B'],
   },
+];
+
+const GRADIENT_PRESETS = [
+  { label: 'Wavie Dusk', c1: '#1B1438', c2: '#8B72FF', angle: 135 },
+  { label: 'Cyber Neon', c1: '#0F172A', c2: '#EC4899', angle: 135 },
+  { label: 'Lava Ember', c1: '#2A0B12', c2: '#EA580C', angle: 180 },
+  { label: 'Ocean Ice', c1: '#0C2D48', c2: '#38BDF8', angle: 90 },
+  { label: 'Emerald Night', c1: '#0A2E20', c2: '#10B981', angle: 135 },
 ];
 
 const SPECTRUM_PALETTE = [
@@ -72,8 +86,6 @@ const SPECTRUM_PALETTE = [
   '#78350F',
 ];
 
-export type HoodiePattern = 'solid' | 'aurora' | 'grid' | 'speckle' | 'acid';
-
 const PATTERNS: Array<{ id: HoodiePattern; label: string }> = [
   { id: 'solid', label: 'Solid' },
   { id: 'aurora', label: 'Aurora Glow' },
@@ -82,6 +94,17 @@ const PATTERNS: Array<{ id: HoodiePattern; label: string }> = [
   { id: 'acid', label: 'Acid Wash' },
 ];
 
+const OBJECT_SYMBOLS = ['✦', '⚡', '🔥', '♥', '☾', '👑', '★', '〰'] as const;
+const OBJECT_ZONES = [
+  { label: 'Hood', x: 50, y: 18 },
+  { label: 'Left Sleeve', x: 20, y: 52 },
+  { label: 'Right Sleeve', x: 80, y: 52 },
+  { label: 'Chest', x: 50, y: 42 },
+  { label: 'Pocket', x: 50, y: 74 },
+] as const;
+
+const OBJECT_COLORS = ['#FAF7F2', '#141418', '#8B72FF', '#F7B93E', '#FF6B7F', '#38BDF8'] as const;
+const GRADIENT_ANGLES = [0, 45, 90, 135, 180] as const;
 const SIZES = ['XS', 'S', 'M', 'L', 'XL'] as const;
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
@@ -134,8 +157,14 @@ export default function CustomHoodieStudioScreen() {
     staleTime: 1000 * 60 * 30,
   });
 
+  // Solid & Gradient hoodie colors
+  const [colorMode, setColorMode] = useState<'solid' | 'gradient'>('solid');
+  const [activeStop, setActiveStop] = useState<'primary' | 'secondary'>('primary');
   const [customHex, setCustomHex] = useState<string>('#141418');
+  const [gradientEndHex, setGradientEndHex] = useState<string>('#8B72FF');
+  const [gradientAngle, setGradientAngle] = useState<number>(135);
   const [hexInput, setHexInput] = useState<string>('#141418');
+
   const [pattern, setPattern] = useState<HoodiePattern>('solid');
   const [patternAccentHex, setPatternAccentHex] = useState<string>('#8B72FF');
   const [eyedropperMode, setEyedropperMode] = useState<boolean>(false);
@@ -146,36 +175,49 @@ export default function CustomHoodieStudioScreen() {
   const [aiPrompt, setAiPrompt] = useState<string>('');
   const [aiLoading, setAiLoading] = useState<boolean>(false);
 
+  // All-over hoodie objects (text, patches, icons across hood, sleeves, torso, pocket)
+  const [objects, setObjects] = useState<HoodieObjectLayer[]>([]);
+  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const [newTextValue, setNewTextValue] = useState<string>('WAVIE');
+
+  // Artwork photo placement across entire hoodie
   const [selectedSize, setSelectedSize] = useState<string>('M');
   const [position, setPosition] = useState<'front' | 'back'>('front');
   const [scale, setScale] = useState(0.78);
+  const [artX, setArtX] = useState(50);
+  const [artY, setArtY] = useState(46);
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
   const [artUrl, setArtUrl] = useState<string | null>(null);
   const [artBase64, setArtBase64] = useState<string | undefined>(undefined);
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  const rgb = useMemo(() => hexToRgb(customHex), [customHex]);
+  const editingHex = colorMode === 'gradient' && activeStop === 'secondary' ? gradientEndHex : customHex;
+  const rgb = useMemo(() => hexToRgb(editingHex), [editingHex]);
+  const selectedObject = useMemo(
+    () => objects.find((o) => o.id === selectedObjectId) ?? null,
+    [objects, selectedObjectId]
+  );
 
-  const applyHex = (nextHex: string) => {
+  const applyActiveColor = (nextHex: string) => {
     const upper = nextHex.toUpperCase();
-    setCustomHex(upper);
+    if (colorMode === 'gradient' && activeStop === 'secondary') {
+      setGradientEndHex(upper);
+    } else {
+      setCustomHex(upper);
+    }
     setHexInput(upper);
   };
 
   useEffect(() => {
-    if (studioOptions?.colors?.length && customHex === '#141418') {
-      const jet =
-        studioOptions.colors.find((c) => c.name === 'Jet Black') ?? studioOptions.colors[0];
-      applyHex(jet.hex);
-    }
-  }, [studioOptions, customHex]);
+    setHexInput(editingHex);
+  }, [editingHex]);
 
   const closestSupplierColor = useMemo(() => {
     if (!studioOptions?.colors?.length) return null;
     return findClosestSupplierColor(customHex, studioOptions.colors);
   }, [customHex, studioOptions]);
 
-  // Browser native EyeDropper API (Chrome / Edge) or interactive image canvas sampler
+  // Screen EyeDropper or artwork pixel sampler
   const handleScreenEyedropper = async () => {
     if (
       process.env.EXPO_OS === 'web' &&
@@ -191,20 +233,18 @@ export default function CustomHoodieStudioScreen() {
         const dropper = new EyeDropperCtor();
         const result = await dropper.open();
         if (result?.sRGBHex) {
-          applyHex(result.sRGBHex);
+          applyActiveColor(result.sRGBHex);
           return;
         }
       } catch {
-        // user canceled native eyedropper
         return;
       }
     }
     setEyedropperMode((v) => !v);
   };
 
-  // Sample exact pixel from the artwork image when user clicks on the print in Eyedropper mode
   const handleSampleFromArtwork = (e: GestureResponderEvent) => {
-    if (!eyedropperMode) return;
+    if (!eyedropperMode || !artUrl) return;
     const { locationX, locationY } = e.nativeEvent;
     const boxSize = Math.round(92 * scale);
     const normX = Math.max(0, Math.min(1, (locationX || boxSize / 2) / boxSize));
@@ -224,35 +264,29 @@ export default function CustomHoodieStudioScreen() {
             const px = Math.min(63, Math.floor(normX * 64));
             const py = Math.min(63, Math.floor(normY * 64));
             const data = ctx.getImageData(px, py, 1, 1).data;
-            applyHex(rgbToHex(data[0], data[1], data[2]));
+            applyActiveColor(rgbToHex(data[0], data[1], data[2]));
             setEyedropperMode(false);
             return;
           }
         } catch {
-          // fallback if CORS blocks pixel read
+          // CORS fallback
         }
-        const fallback =
-          aiMatchedSwatches[Math.floor((normX + normY) * 1.5) % aiMatchedSwatches.length] ||
-          '#6E56CF';
-        applyHex(fallback);
+        applyActiveColor(aiMatchedSwatches[0] || '#6E56CF');
         setEyedropperMode(false);
       };
       img.onerror = () => {
-        applyHex(aiMatchedSwatches[0] || '#6E56CF');
+        applyActiveColor(aiMatchedSwatches[0] || '#6E56CF');
         setEyedropperMode(false);
       };
-      img.src = artUrl || '';
+      img.src = artUrl;
       return;
     }
 
-    const picked =
-      aiMatchedSwatches[Math.floor((normX + normY) * 1.5) % aiMatchedSwatches.length] ||
-      '#6E56CF';
-    applyHex(picked);
+    applyActiveColor(aiMatchedSwatches[0] || '#6E56CF');
     setEyedropperMode(false);
   };
 
-  // AI Auto-Match Hoodie Color to Current Artwork Image (samples outer edge pixels so photo blends 1:1 with hoodie)
+  // AI Auto-Match Hoodie Color (and gradient) to Artwork Image
   const handleAiMatchToImage = async () => {
     if (!artUrl) {
       Alert.alert('No Image Selected', 'Select or upload a print image first to match its color.');
@@ -261,7 +295,7 @@ export default function CustomHoodieStudioScreen() {
     setAiLoading(true);
     try {
       let edgeHex = customHex;
-      let centerHex = customHex;
+      let centerHex = gradientEndHex;
       let contrastHex = '#8B72FF';
 
       if (process.env.EXPO_OS === 'web' && typeof document !== 'undefined') {
@@ -278,13 +312,10 @@ export default function CustomHoodieStudioScreen() {
               if (ctx) {
                 ctx.drawImage(img, 0, 0, size, size);
                 const data = ctx.getImageData(0, 0, size, size).data;
-
-                // Sample outer border pixels (top, bottom, left, right edges) so hoodie matches photo background 1:1
                 let rEdge = 0;
                 let gEdge = 0;
                 let bEdge = 0;
                 let edgeCount = 0;
-
                 let rCenter = 0;
                 let gCenter = 0;
                 let bCenter = 0;
@@ -309,14 +340,10 @@ export default function CustomHoodieStudioScreen() {
                 }
 
                 if (edgeCount > 0) {
-                  // Compensate slightly for hoodie shade layer so perceived fabric color matches photo background
-                  const rAvg = rEdge / edgeCount;
-                  const gAvg = gEdge / edgeCount;
-                  const bAvg = bEdge / edgeCount;
                   edgeHex = rgbToHex(
-                    Math.min(255, rAvg * 1.06),
-                    Math.min(255, gAvg * 1.06),
-                    Math.min(255, bAvg * 1.06)
+                    Math.min(255, (rEdge / edgeCount) * 1.06),
+                    Math.min(255, (gEdge / edgeCount) * 1.06),
+                    Math.min(255, (bEdge / edgeCount) * 1.06)
                   );
                 }
                 if (centerCount > 0) {
@@ -339,19 +366,19 @@ export default function CustomHoodieStudioScreen() {
         });
       }
 
-      const swatches = [edgeHex, centerHex, contrastHex];
-      setAiMatchedSwatches(swatches);
-      applyHex(edgeHex);
+      setAiMatchedSwatches([edgeHex, centerHex, contrastHex]);
+      setCustomHex(edgeHex);
+      setGradientEndHex(centerHex);
       setPattern('solid');
     } finally {
       setAiLoading(false);
     }
   };
 
-  // AI Prompt Generator: generates artwork + matches hoodie color & pattern directly
+  // AI Full-Hoodie Generator: transforms gradient colors, fabric pattern, all-over objects, AND artwork!
   const handleAiPromptGenerate = async () => {
     if (!aiPrompt.trim()) {
-      Alert.alert('Enter an AI Prompt', 'Describe the print or hoodie style you want AI to create.');
+      Alert.alert('Enter an AI Prompt', 'Describe the hoodie theme you want AI to design.');
       return;
     }
     setAiLoading(true);
@@ -359,9 +386,14 @@ export default function CustomHoodieStudioScreen() {
       const data = await generateAiHoodieDesign(aiPrompt.trim());
       setArtBase64(undefined);
       setArtUrl(data.artworkUrl);
-      applyHex(data.primaryHex);
-      setPatternAccentHex(data.secondaryHex);
+      setColorMode(data.useGradient ? 'gradient' : 'solid');
+      setCustomHex(data.primaryHex);
+      setGradientEndHex(data.secondaryHex);
+      setGradientAngle(data.gradientAngle);
+      setPatternAccentHex(data.contrastHex);
       setPattern(data.pattern);
+      setObjects(data.objects);
+      setSelectedObjectId(data.objects[0]?.id ?? null);
       setAiMatchedSwatches([data.primaryHex, data.secondaryHex, data.contrastHex]);
       if (data.suggestedTitle) {
         setTitle(data.suggestedTitle);
@@ -376,6 +408,51 @@ export default function CustomHoodieStudioScreen() {
     }
   };
 
+  // All-Over Object helpers
+  const addTextObject = () => {
+    const clean = newTextValue.trim() || 'WAVIE';
+    const next: HoodieObjectLayer = {
+      id: `obj-${Date.now()}`,
+      kind: 'text',
+      content: clean.slice(0, 18),
+      x: 50,
+      y: 74,
+      size: 16,
+      rotation: 0,
+      color: '#FAF7F2',
+    };
+    setObjects((prev) => [...prev, next]);
+    setSelectedObjectId(next.id);
+  };
+
+  const addSymbolObject = (symbol: string) => {
+    const next: HoodieObjectLayer = {
+      id: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      kind: 'symbol',
+      content: symbol,
+      x: objects.length % 2 === 0 ? 20 : 80,
+      y: 52,
+      size: 22,
+      rotation: 0,
+      color: '#F7B93E',
+    };
+    setObjects((prev) => [...prev, next]);
+    setSelectedObjectId(next.id);
+  };
+
+  const updateSelectedObject = (patch: Partial<HoodieObjectLayer>) => {
+    if (!selectedObjectId) return;
+    setObjects((prev) =>
+      prev.map((item) => (item.id === selectedObjectId ? { ...item, ...patch } : item))
+    );
+  };
+
+  const removeSelectedObject = () => {
+    if (!selectedObjectId) return;
+    setObjects((prev) => prev.filter((item) => item.id !== selectedObjectId));
+    setSelectedObjectId(null);
+  };
+
   const syncMutation = useMutation({
     mutationFn: async () => {
       if (!closestSupplierColor) {
@@ -385,8 +462,10 @@ export default function CustomHoodieStudioScreen() {
       if (!variantIds.length) {
         throw new Error('No Printify variants available for this color.');
       }
+      const colorTag =
+        colorMode === 'gradient' ? `${customHex}→${gradientEndHex}` : customHex;
       return createCustomPrintifyHoodie({
-        title: `${title.trim() || 'Custom Wavie Hoodie'} (${customHex})`,
+        title: `${title.trim() || 'Custom Wavie Hoodie'} (${colorTag})`,
         color: closestSupplierColor.name,
         size: selectedSize,
         position,
@@ -402,7 +481,7 @@ export default function CustomHoodieStudioScreen() {
       queryClient.invalidateQueries({ queryKey: ['nhost-products'] });
       Alert.alert(
         'Synced with Printify ✦',
-        `"${createdProduct.title}" was created in your Printify store (matched to ${closestSupplierColor?.name}) and added to your bag!`,
+        `"${createdProduct.title}" was created in your Printify store and added to your bag!`,
         [
           { text: 'View in Bag', onPress: () => router.push('/(tabs)/bag') },
           { text: 'View Store', onPress: () => router.push('/(tabs)') },
@@ -435,6 +514,19 @@ export default function CustomHoodieStudioScreen() {
     }
   };
 
+  const gradientBackgroundStyle =
+    colorMode === 'gradient'
+      ? ({
+          backgroundColor: customHex,
+          experimental_backgroundImage: `linear-gradient(${gradientAngle}deg, ${customHex} 0%, ${gradientEndHex} 100%)`,
+          ...(process.env.EXPO_OS === 'web'
+            ? {
+                backgroundImage: `linear-gradient(${gradientAngle}deg, ${customHex} 0%, ${gradientEndHex} 100%)`,
+              }
+            : {}),
+        } as Record<string, unknown>)
+      : { backgroundColor: customHex };
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
       <KeyboardAvoidingView
@@ -445,17 +537,17 @@ export default function CustomHoodieStudioScreen() {
           keyboardShouldPersistTaps="handled">
           <View style={{ gap: 2 }}>
             <Text style={[typography.micro, { color: colors.accent }]}>
-              ✦ AI STUDIO & PRINTIFY SUPPLIER SYNC
+              ✦ FULL-HOODIE AI STUDIO & PRINTIFY SYNC
             </Text>
             <Text style={[typography.screenTitle, { color: colors.text }]}>
               Design Your Hoodie
             </Text>
             <Text style={[typography.caption, { color: colors.textSecondary }]}>
-              RGB / Eyedropper · AI Color & Pattern Match · Printify #92
+              Solid & Gradient · All-Over Objects · Full-Hoodie AI · Printify #92
             </Text>
           </View>
 
-          {/* Live Hoodie Mockup Preview */}
+          {/* Live Full-Hoodie Mockup Canvas (Everything inside is clipped to the exact hoodie silhouette!) */}
           <View
             style={{
               backgroundColor: colors.surface,
@@ -480,52 +572,49 @@ export default function CustomHoodieStudioScreen() {
                 position: 'relative',
                 overflow: 'hidden',
               }}>
-              {/* 1. Colored Hoodie Silhouette Mask */}
-              <Image
-                source={
-                  position === 'front'
-                    ? require('../../../assets/images/mockup/hoodie-front-mask.png')
-                    : require('../../../assets/images/mockup/hoodie-back-mask.png')
-                }
-                tintColor={customHex}
-                style={{ width: '96%', height: '96%' }}
-                contentFit="contain"
+              {/* Layer 1: Full-Hoodie Base Fill (Solid OR Linear Gradient!) */}
+              <View
+                style={[
+                  {
+                    position: 'absolute',
+                    width: '96%',
+                    height: '96%',
+                  },
+                  gradientBackgroundStyle,
+                ]}
               />
 
-              {/* 2. Optional AI Fabric Pattern Overlay (Strictly inside torso bounds) */}
+              {/* Layer 2: All-Over Fabric Pattern (Clipped inside entire hoodie by cutout!) */}
               {pattern !== 'solid' ? (
                 <View
                   pointerEvents="none"
                   style={{
                     position: 'absolute',
-                    top: '28%',
-                    width: '38%',
-                    height: '44%',
-                    borderRadius: radius.lg,
-                    overflow: 'hidden',
-                    opacity: 0.25,
+                    width: '96%',
+                    height: '96%',
+                    opacity: 0.24,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}>
                   {pattern === 'aurora' ? (
                     <View
                       style={{
-                        width: '100%',
-                        height: '100%',
+                        width: '75%',
+                        height: '75%',
                         backgroundColor: patternAccentHex,
                         borderRadius: 999,
-                        transform: [{ scaleX: 1.3 }, { rotate: '25deg' }],
+                        transform: [{ scaleX: 1.2 }, { rotate: '28deg' }],
                       }}
                     />
                   ) : null}
                   {pattern === 'acid' ? (
                     <View
                       style={{
-                        width: '100%',
-                        height: '100%',
-                        borderWidth: 18,
+                        width: '85%',
+                        height: '85%',
+                        borderWidth: 24,
                         borderColor: patternAccentHex,
-                        borderRadius: 90,
+                        borderRadius: 120,
                         borderStyle: 'dashed',
                       }}
                     />
@@ -538,13 +627,13 @@ export default function CustomHoodieStudioScreen() {
                         flexDirection: 'row',
                         flexWrap: 'wrap',
                       }}>
-                      {Array.from({ length: 16 }).map((_, idx) => (
+                      {Array.from({ length: 36 }).map((_, idx) => (
                         <View
                           key={idx}
                           style={{
-                            width: '25%',
-                            height: '25%',
-                            borderWidth: 1,
+                            width: '16.66%',
+                            height: '16.66%',
+                            borderWidth: 0.8,
                             borderColor: patternAccentHex,
                           }}
                         />
@@ -554,14 +643,14 @@ export default function CustomHoodieStudioScreen() {
                   {pattern === 'speckle' ? (
                     <View
                       style={{
-                        width: '100%',
-                        height: '100%',
+                        width: '90%',
+                        height: '90%',
                         flexDirection: 'row',
                         flexWrap: 'wrap',
                         justifyContent: 'space-around',
                         alignContent: 'space-around',
                       }}>
-                      {Array.from({ length: 12 }).map((_, idx) => (
+                      {Array.from({ length: 20 }).map((_, idx) => (
                         <Text key={idx} style={{ color: patternAccentHex, fontSize: 16 }}>
                           ✦
                         </Text>
@@ -571,15 +660,18 @@ export default function CustomHoodieStudioScreen() {
                 </View>
               ) : null}
 
-              {/* 3. Customer Artwork Overlay (Placed UNDER fabric folds & feathered to blend with hoodie!) */}
+              {/* Layer 3: Movable Print Photo */}
               {artUrl ? (
                 <Pressable
                   onPress={handleSampleFromArtwork}
                   style={{
                     position: 'absolute',
-                    top: position === 'front' ? '37%' : '35%',
+                    left: `${artX}%`,
+                    top: `${artY}%`,
                     width: Math.round(92 * scale),
                     height: Math.round(92 * scale),
+                    marginLeft: -Math.round((92 * scale) / 2),
+                    marginTop: -Math.round((92 * scale) / 2),
                     borderRadius: 14,
                     overflow: 'hidden',
                     borderWidth: eyedropperMode ? 2 : 0,
@@ -590,7 +682,6 @@ export default function CustomHoodieStudioScreen() {
                     style={{ width: '100%', height: '100%', opacity: 0.92 }}
                     contentFit="cover"
                   />
-                  {/* Soft feathering frame in hoodie color so print edges merge into fabric */}
                   {!eyedropperMode ? (
                     <View
                       pointerEvents="none"
@@ -601,23 +692,70 @@ export default function CustomHoodieStudioScreen() {
                         right: 0,
                         bottom: 0,
                         borderRadius: 14,
-                        borderWidth: 5,
+                        borderWidth: 4,
                         borderColor: customHex,
-                        opacity: 0.55,
+                        opacity: 0.45,
                       }}
                     />
                   ) : null}
                 </Pressable>
               ) : null}
 
-              {/* 4. Realistic Folds, Pocket, Seams & Shadows rendered OVER the print so it blends into fabric */}
+              {/* Layer 4: All-Over Custom Objects (Hood, Sleeves, Chest, Pocket) */}
+              {objects.map((obj) => {
+                const isSelected = obj.id === selectedObjectId;
+                return (
+                  <Pressable
+                    key={obj.id}
+                    onPress={() => setSelectedObjectId(isSelected ? null : obj.id)}
+                    style={{
+                      position: 'absolute',
+                      left: `${obj.x}%`,
+                      top: `${obj.y}%`,
+                      transform: [
+                        { translateX: -24 },
+                        { translateY: -14 },
+                        { rotate: `${obj.rotation}deg` },
+                      ],
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 6,
+                      borderWidth: isSelected ? 1.5 : 0,
+                      borderColor: colors.gold,
+                      backgroundColor: isSelected ? 'rgba(11,10,16,0.35)' : 'transparent',
+                    }}>
+                    <Text
+                      style={{
+                        color: obj.color,
+                        fontSize: obj.size,
+                        fontWeight: obj.kind === 'text' ? '900' : '700',
+                        letterSpacing: obj.kind === 'text' ? 1.5 : 0,
+                      }}>
+                      {obj.content}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+
+              {/* Layer 5: Inverted Cutout Mask (Clips Gradient, Pattern & All Objects strictly inside Hoodie!) */}
               <View
                 pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  width: '96%',
-                  height: '96%',
-                }}>
+                style={{ position: 'absolute', width: '96%', height: '96%' }}>
+                <Image
+                  source={
+                    position === 'front'
+                      ? require('../../../assets/images/mockup/hoodie-front-cutout.png')
+                      : require('../../../assets/images/mockup/hoodie-back-cutout.png')
+                  }
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="contain"
+                />
+              </View>
+
+              {/* Layer 6: Realistic Folds, Pocket, Seams & Studio Shadows ON TOP */}
+              <View
+                pointerEvents="none"
+                style={{ position: 'absolute', width: '96%', height: '96%' }}>
                 <Image
                   source={
                     position === 'front'
@@ -658,18 +796,28 @@ export default function CustomHoodieStudioScreen() {
                   borderRadius: radius.pill,
                 }}>
                 <Text style={[typography.micro, { color: '#FAF7F2' }]}>
-                  {position.toUpperCase()} · {selectedSize} · {customHex}
+                  {position.toUpperCase()} · {selectedSize} ·{' '}
+                  {colorMode === 'gradient' ? 'GRADIENT' : customHex}
                 </Text>
               </View>
             </View>
 
             <Text style={[typography.caption, { color: colors.textSecondary, textAlign: 'center' }]}>
-              Custom Color: <Text style={{ color: colors.text, fontWeight: '700' }}>{customHex}</Text>{' '}
-              (Supplier match: <Text style={{ color: colors.accent }}>{closestSupplierColor?.name}</Text>)
+              {colorMode === 'gradient' ? (
+                <>
+                  Gradient: <Text style={{ color: colors.text, fontWeight: '700' }}>{customHex}</Text> →{' '}
+                  <Text style={{ color: colors.text, fontWeight: '700' }}>{gradientEndHex}</Text>
+                </>
+              ) : (
+                <>
+                  Color: <Text style={{ color: colors.text, fontWeight: '700' }}>{customHex}</Text>
+                </>
+              )}{' '}
+              · Supplier: <Text style={{ color: colors.accent }}>{closestSupplierColor?.name}</Text>
             </Text>
           </View>
 
-          {/* AI Prompt Generator Card */}
+          {/* AI Full-Hoodie Designer Card */}
           <View
             style={{
               backgroundColor: colors.surface,
@@ -688,7 +836,7 @@ export default function CustomHoodieStudioScreen() {
                 gap: spacing.xs,
               }}>
               <Text style={[typography.micro, { color: colors.gold }]}>
-                ✦ AI DESIGNER & COLOR MATCH
+                ✦ AI FULL-HOODIE DESIGNER
               </Text>
               <Pressable
                 onPress={handleAiMatchToImage}
@@ -708,20 +856,19 @@ export default function CustomHoodieStudioScreen() {
             </View>
 
             <BelliInput
-              label="Ask AI to generate print, color & hoodie pattern"
-              placeholder="e.g. cyberpunk neon dragon, golden desert wave, minimal sakura..."
+              label="Prompt AI to redesign the ENTIRE hoodie (gradient, pattern, sleeves & print)"
+              placeholder="e.g. красный дракон, cyberpunk neon, ocean wave, sports car..."
               value={aiPrompt}
               onChangeText={setAiPrompt}
             />
 
             <BelliButton
-              title={aiLoading ? 'Generating AI Hoodie...' : '✦ Generate Print & Match Hoodie'}
+              title={aiLoading ? 'Designing Full Hoodie...' : '✦ Redesign Entire Hoodie with AI'}
               variant="secondary"
               loading={aiLoading}
               onPress={handleAiPromptGenerate}
             />
 
-            {/* AI Extracted Harmony Swatches */}
             <View
               style={{
                 flexDirection: 'row',
@@ -730,13 +877,11 @@ export default function CustomHoodieStudioScreen() {
                 gap: spacing.xs,
                 marginTop: 2,
               }}>
-              <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                AI Palette:
-              </Text>
+              <Text style={[typography.caption, { color: colors.textSecondary }]}>AI Palette:</Text>
               {aiMatchedSwatches.map((hex, i) => (
                 <Pressable
                   key={`${hex}-${i}`}
-                  onPress={() => applyHex(hex)}
+                  onPress={() => applyActiveColor(hex)}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -746,13 +891,13 @@ export default function CustomHoodieStudioScreen() {
                     borderRadius: radius.pill,
                     backgroundColor: colors.surfaceElevated,
                     borderWidth: 1,
-                    borderColor: customHex === hex ? colors.gold : colors.border,
+                    borderColor: editingHex === hex ? colors.gold : colors.border,
                   }}>
                   <View
                     style={{
-                      width: 16,
-                      height: 16,
-                      borderRadius: 8,
+                      width: 14,
+                      height: 14,
+                      borderRadius: 7,
                       backgroundColor: hex,
                       borderWidth: 1,
                       borderColor: 'rgba(255,255,255,0.25)',
@@ -764,7 +909,7 @@ export default function CustomHoodieStudioScreen() {
             </View>
           </View>
 
-          {/* RGB, Palette & Eyedropper (Пипетка) Card */}
+          {/* 1. Solid / Gradient, RGB, Palette & Eyedropper Card */}
           <View
             style={{
               backgroundColor: colors.surface,
@@ -783,7 +928,7 @@ export default function CustomHoodieStudioScreen() {
                 gap: spacing.xs,
               }}>
               <Text style={[typography.cardTitle, { color: colors.text }]}>
-                1. Palette, RGB & Eyedropper
+                1. Hoodie Color & Gradient
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Pressable
@@ -845,22 +990,171 @@ export default function CustomHoodieStudioScreen() {
                   How Eyedropper works
                 </Text>
                 <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                  Samples an exact pixel color from your print artwork (or anywhere on screen in desktop browsers) and applies that RGB color to the hoodie fabric.
+                  Samples an exact pixel color from your print artwork (or anywhere on screen in desktop browsers) and applies that RGB color to the active hoodie color stop.
                 </Text>
               </View>
             ) : null}
 
-            {/* Full Spectrum Palette Bar */}
+            {/* Solid vs Gradient Switcher */}
+            <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+              {(['solid', 'gradient'] as const).map((mode) => {
+                const active = colorMode === mode;
+                return (
+                  <Pressable
+                    key={mode}
+                    onPress={() => setColorMode(mode)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      borderRadius: radius.pill,
+                      alignItems: 'center',
+                      backgroundColor: active ? colors.accent : colors.surfaceElevated,
+                      borderWidth: 1,
+                      borderColor: active ? colors.accent : colors.border,
+                    }}>
+                    <Text
+                      style={[
+                        typography.caption,
+                        { color: active ? colors.onAccent : colors.textSecondary, fontWeight: '700' },
+                      ]}>
+                      {mode === 'solid' ? 'Solid Color' : '✦ Gradient Hoodie'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Gradient Controls (Color 1 / Color 2 / Angle / Presets) */}
+            {colorMode === 'gradient' ? (
+              <View style={{ gap: spacing.sm }}>
+                <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                  <Pressable
+                    onPress={() => setActiveStop('primary')}
+                    style={{
+                      flex: 1,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      paddingVertical: 8,
+                      borderRadius: radius.md,
+                      backgroundColor: colors.surfaceElevated,
+                      borderWidth: activeStop === 'primary' ? 2 : 1,
+                      borderColor: activeStop === 'primary' ? colors.gold : colors.border,
+                    }}>
+                    <View
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: 9,
+                        backgroundColor: customHex,
+                        borderWidth: 1,
+                        borderColor: colors.borderStrong,
+                      }}
+                    />
+                    <Text style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
+                      Color 1
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setActiveStop('secondary')}
+                    style={{
+                      flex: 1,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      paddingVertical: 8,
+                      borderRadius: radius.md,
+                      backgroundColor: colors.surfaceElevated,
+                      borderWidth: activeStop === 'secondary' ? 2 : 1,
+                      borderColor: activeStop === 'secondary' ? colors.gold : colors.border,
+                    }}>
+                    <View
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: 9,
+                        backgroundColor: gradientEndHex,
+                        borderWidth: 1,
+                        borderColor: colors.borderStrong,
+                      }}
+                    />
+                    <Text style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
+                      Color 2
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: spacing.xs }}>
+                  {GRADIENT_PRESETS.map((gp) => (
+                    <Pressable
+                      key={gp.label}
+                      onPress={() => {
+                        setCustomHex(gp.c1);
+                        setGradientEndHex(gp.c2);
+                        setGradientAngle(gp.angle);
+                      }}
+                      style={{
+                        paddingHorizontal: spacing.sm + 4,
+                        paddingVertical: 6,
+                        borderRadius: radius.pill,
+                        backgroundColor: colors.surfaceElevated,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}>
+                      <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                        {gp.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <Text style={[typography.caption, { color: colors.textSecondary }]}>Angle:</Text>
+                  {GRADIENT_ANGLES.map((ang) => {
+                    const active = gradientAngle === ang;
+                    return (
+                      <Pressable
+                        key={ang}
+                        onPress={() => setGradientAngle(ang)}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: radius.pill,
+                          backgroundColor: active ? colors.accent : colors.surfaceElevated,
+                          borderWidth: 1,
+                          borderColor: active ? colors.accent : colors.border,
+                        }}>
+                        <Text
+                          style={[
+                            typography.micro,
+                            { color: active ? colors.onAccent : colors.textSecondary },
+                          ]}>
+                          {ang}°
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Spectrum Palette Bar */}
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
               {SPECTRUM_PALETTE.map((hex) => {
-                const active = customHex.toUpperCase() === hex.toUpperCase();
+                const active = editingHex.toUpperCase() === hex.toUpperCase();
                 return (
                   <Pressable
                     key={hex}
-                    onPress={() => applyHex(hex)}
+                    onPress={() => applyActiveColor(hex)}
                     style={{
                       width: 34,
                       height: 34,
@@ -886,7 +1180,7 @@ export default function CustomHoodieStudioScreen() {
                   maximumValue={255}
                   step={1}
                   value={rgb.r}
-                  onValueChange={(r) => applyHex(rgbToHex(r, rgb.g, rgb.b))}
+                  onValueChange={(r) => applyActiveColor(rgbToHex(r, rgb.g, rgb.b))}
                   minimumTrackTintColor="#FF6B7F"
                   maximumTrackTintColor={colors.border}
                   thumbTintColor="#FF6B7F"
@@ -902,7 +1196,7 @@ export default function CustomHoodieStudioScreen() {
                   maximumValue={255}
                   step={1}
                   value={rgb.g}
-                  onValueChange={(g) => applyHex(rgbToHex(rgb.r, g, rgb.b))}
+                  onValueChange={(g) => applyActiveColor(rgbToHex(rgb.r, g, rgb.b))}
                   minimumTrackTintColor="#4ADEA8"
                   maximumTrackTintColor={colors.border}
                   thumbTintColor="#4ADEA8"
@@ -918,7 +1212,7 @@ export default function CustomHoodieStudioScreen() {
                   maximumValue={255}
                   step={1}
                   value={rgb.b}
-                  onValueChange={(b) => applyHex(rgbToHex(rgb.r, rgb.g, b))}
+                  onValueChange={(b) => applyActiveColor(rgbToHex(rgb.r, rgb.g, b))}
                   minimumTrackTintColor="#60A5FA"
                   maximumTrackTintColor={colors.border}
                   thumbTintColor="#60A5FA"
@@ -931,7 +1225,7 @@ export default function CustomHoodieStudioScreen() {
                     width: 36,
                     height: 36,
                     borderRadius: radius.sm,
-                    backgroundColor: customHex,
+                    backgroundColor: editingHex,
                     borderWidth: 1,
                     borderColor: colors.borderStrong,
                   }}
@@ -941,7 +1235,7 @@ export default function CustomHoodieStudioScreen() {
                   onChangeText={(text) => {
                     setHexInput(text);
                     if (/^#[0-9A-Fa-f]{6}$/.test(text.trim())) {
-                      setCustomHex(text.trim().toUpperCase());
+                      applyActiveColor(text.trim());
                     }
                   }}
                   placeholder="#141418"
@@ -966,7 +1260,7 @@ export default function CustomHoodieStudioScreen() {
             {/* Hoodie Fabric Pattern Selector */}
             <View style={{ gap: spacing.xs }}>
               <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
-                Fabric Pattern / Texture
+                All-Over Fabric Pattern
               </Text>
               <ScrollView
                 horizontal
@@ -1000,6 +1294,254 @@ export default function CustomHoodieStudioScreen() {
             </View>
           </View>
 
+          {/* 2. All-Over Objects & Layers Editor (Hood, Sleeves, Chest, Pocket) */}
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderRadius: radius.lg,
+              borderWidth: 1,
+              borderColor: colors.border,
+              padding: spacing.md,
+              gap: spacing.md,
+            }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={[typography.cardTitle, { color: colors.text }]}>
+                2. All-Over Objects ({objects.length})
+              </Text>
+              {objects.length > 0 ? (
+                <Pressable
+                  onPress={() => {
+                    setObjects([]);
+                    setSelectedObjectId(null);
+                  }}>
+                  <Text style={[typography.caption, { color: colors.danger, fontWeight: '700' }]}>
+                    Clear All
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {/* Add Text */}
+            <View style={{ flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }}>
+              <TextInput
+                value={newTextValue}
+                onChangeText={setNewTextValue}
+                placeholder="WAVIE / 2026"
+                placeholderTextColor={colors.textMuted}
+                style={{
+                  flex: 1,
+                  height: 40,
+                  borderRadius: radius.sm,
+                  backgroundColor: colors.surfaceElevated,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  paddingHorizontal: spacing.sm + 2,
+                  color: colors.text,
+                  fontWeight: '700',
+                }}
+              />
+              <Pressable
+                onPress={addTextObject}
+                style={{
+                  paddingHorizontal: spacing.md,
+                  height: 40,
+                  borderRadius: radius.sm,
+                  backgroundColor: colors.accent,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                <Text style={[typography.caption, { color: colors.onAccent, fontWeight: '700' }]}>
+                  + Add Text
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Add Symbol Patches */}
+            <View style={{ gap: spacing.xs }}>
+              <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                Tap to place patch/icon on hoodie:
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {OBJECT_SYMBOLS.map((sym) => (
+                  <Pressable
+                    key={sym}
+                    onPress={() => addSymbolObject(sym)}
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: radius.md,
+                      backgroundColor: colors.surfaceElevated,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                    <Text style={{ fontSize: 18, color: colors.text }}>{sym}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            {/* Active Layers List */}
+            {objects.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: spacing.xs }}>
+                {objects.map((obj) => {
+                  const active = obj.id === selectedObjectId;
+                  return (
+                    <Pressable
+                      key={obj.id}
+                      onPress={() => setSelectedObjectId(active ? null : obj.id)}
+                      style={{
+                        paddingHorizontal: spacing.sm + 4,
+                        paddingVertical: 6,
+                        borderRadius: radius.pill,
+                        backgroundColor: active ? colors.accentTint : colors.surfaceElevated,
+                        borderWidth: 1,
+                        borderColor: active ? colors.gold : colors.border,
+                      }}>
+                      <Text style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
+                        {obj.content}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            {/* Selected Object Controls (Move anywhere on Hoodie: Hood, Sleeves, Chest, Pocket) */}
+            {selectedObject ? (
+              <View
+                style={{
+                  backgroundColor: colors.surfaceElevated,
+                  borderRadius: radius.md,
+                  padding: spacing.sm + 4,
+                  gap: spacing.sm,
+                  borderWidth: 1,
+                  borderColor: colors.borderStrong,
+                }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                    Editing: “{selectedObject.content}”
+                  </Text>
+                  <Pressable onPress={removeSelectedObject}>
+                    <Text style={[typography.caption, { color: colors.danger, fontWeight: '700' }]}>
+                      Remove
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {OBJECT_ZONES.map((z) => (
+                    <Pressable
+                      key={z.label}
+                      onPress={() => updateSelectedObject({ x: z.x, y: z.y })}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: radius.pill,
+                        backgroundColor: colors.surface,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}>
+                      <Text style={[typography.micro, { color: colors.textSecondary }]}>
+                        {z.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                  <Text style={[typography.caption, { color: colors.textSecondary, width: 52 }]}>
+                    X: {selectedObject.x}%
+                  </Text>
+                  <Slider
+                    style={{ flex: 1 }}
+                    minimumValue={8}
+                    maximumValue={92}
+                    step={1}
+                    value={selectedObject.x}
+                    onValueChange={(x) => updateSelectedObject({ x })}
+                    minimumTrackTintColor={colors.accent}
+                    maximumTrackTintColor={colors.border}
+                    thumbTintColor={colors.accent}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                  <Text style={[typography.caption, { color: colors.textSecondary, width: 52 }]}>
+                    Y: {selectedObject.y}%
+                  </Text>
+                  <Slider
+                    style={{ flex: 1 }}
+                    minimumValue={10}
+                    maximumValue={86}
+                    step={1}
+                    value={selectedObject.y}
+                    onValueChange={(y) => updateSelectedObject({ y })}
+                    minimumTrackTintColor={colors.accent}
+                    maximumTrackTintColor={colors.border}
+                    thumbTintColor={colors.accent}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                  <Text style={[typography.caption, { color: colors.textSecondary, width: 52 }]}>
+                    Size: {selectedObject.size}
+                  </Text>
+                  <Slider
+                    style={{ flex: 1 }}
+                    minimumValue={12}
+                    maximumValue={44}
+                    step={1}
+                    value={selectedObject.size}
+                    onValueChange={(size) => updateSelectedObject({ size })}
+                    minimumTrackTintColor={colors.accent}
+                    maximumTrackTintColor={colors.border}
+                    thumbTintColor={colors.accent}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                  <Text style={[typography.caption, { color: colors.textSecondary, width: 52 }]}>
+                    Rot: {selectedObject.rotation}°
+                  </Text>
+                  <Slider
+                    style={{ flex: 1 }}
+                    minimumValue={-45}
+                    maximumValue={45}
+                    step={3}
+                    value={selectedObject.rotation}
+                    onValueChange={(rotation) => updateSelectedObject({ rotation })}
+                    minimumTrackTintColor={colors.accent}
+                    maximumTrackTintColor={colors.border}
+                    thumbTintColor={colors.accent}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <Text style={[typography.caption, { color: colors.textSecondary }]}>Color:</Text>
+                  {OBJECT_COLORS.map((hex) => (
+                    <Pressable
+                      key={hex}
+                      onPress={() => updateSelectedObject({ color: hex })}
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 12,
+                        backgroundColor: hex,
+                        borderWidth: selectedObject.color === hex ? 2.5 : 1,
+                        borderColor: selectedObject.color === hex ? colors.gold : colors.borderStrong,
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+
           {syncError ? (
             <View
               style={{
@@ -1013,11 +1555,11 @@ export default function CustomHoodieStudioScreen() {
             </View>
           ) : null}
 
-          {/* Size & Placement */}
-          <View style={{ flexDirection: 'row', gap: spacing.md }}>
-            <View style={{ flex: 1, gap: spacing.xs }}>
+          {/* 3. Size & Print Side */}
+          <View style={{ flexDirection: 'row', gap: spacing.md, flexWrap: 'wrap' }}>
+            <View style={{ flex: 1, minWidth: 180, gap: spacing.xs }}>
               <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
-                2. Size
+                3. Size
               </Text>
               <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                 {SIZES.map((s) => {
@@ -1051,7 +1593,7 @@ export default function CustomHoodieStudioScreen() {
 
             <View style={{ gap: spacing.xs }}>
               <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
-                3. Print Side
+                4. Side
               </Text>
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 {(['front', 'back'] as const).map((pos) => {
@@ -1084,10 +1626,10 @@ export default function CustomHoodieStudioScreen() {
             </View>
           </View>
 
-          {/* Artwork Upload or Preset */}
+          {/* 5. Print Image Upload / Presets + Position */}
           <View style={{ gap: spacing.xs }}>
             <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
-              4. Upload Artwork or Pick Preset
+              5. Upload Photo Print or Pick Preset (tap again to clear)
             </Text>
             <View style={{ flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' }}>
               <Pressable
@@ -1140,35 +1682,68 @@ export default function CustomHoodieStudioScreen() {
             </View>
           </View>
 
-          {/* Scale Slider */}
-          <View
-            style={{
-              backgroundColor: colors.surface,
-              borderRadius: radius.md,
-              borderWidth: 1,
-              borderColor: colors.border,
-              padding: spacing.md,
-              gap: spacing.xs,
-            }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-                Print Size Scale
-              </Text>
-              <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
-                {Math.round(scale * 100)}%
-              </Text>
+          {artUrl ? (
+            <View
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: colors.border,
+                padding: spacing.md,
+                gap: spacing.xs,
+              }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                  Photo Print Scale & Position
+                </Text>
+                <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                  {Math.round(scale * 100)}%
+                </Text>
+              </View>
+              <Slider
+                minimumValue={0.45}
+                maximumValue={1.15}
+                step={0.05}
+                value={scale}
+                onValueChange={setScale}
+                minimumTrackTintColor={colors.accent}
+                maximumTrackTintColor={colors.border}
+                thumbTintColor={colors.accent}
+              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                <Text style={[typography.caption, { color: colors.textSecondary, width: 46 }]}>
+                  X: {artX}%
+                </Text>
+                <Slider
+                  style={{ flex: 1 }}
+                  minimumValue={20}
+                  maximumValue={80}
+                  step={1}
+                  value={artX}
+                  onValueChange={setArtX}
+                  minimumTrackTintColor={colors.accent}
+                  maximumTrackTintColor={colors.border}
+                  thumbTintColor={colors.accent}
+                />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                <Text style={[typography.caption, { color: colors.textSecondary, width: 46 }]}>
+                  Y: {artY}%
+                </Text>
+                <Slider
+                  style={{ flex: 1 }}
+                  minimumValue={20}
+                  maximumValue={76}
+                  step={1}
+                  value={artY}
+                  onValueChange={setArtY}
+                  minimumTrackTintColor={colors.accent}
+                  maximumTrackTintColor={colors.border}
+                  thumbTintColor={colors.accent}
+                />
+              </View>
             </View>
-            <Slider
-              minimumValue={0.45}
-              maximumValue={1.0}
-              step={0.05}
-              value={scale}
-              onValueChange={setScale}
-              minimumTrackTintColor={colors.accent}
-              maximumTrackTintColor={colors.border}
-              thumbTintColor={colors.accent}
-            />
-          </View>
+          ) : null}
 
           <BelliInput
             label="Name Your Custom Hoodie"
