@@ -1,0 +1,23 @@
+{
+  "productName": "Hoodie",
+  "purchaseCost": 10,
+  "batchQuantity": 50,
+  "designTotalCost": 100,
+  "printCostPerUnit": 3,
+  "packagingCostPerUnit": 1,
+  "shippingTotalCost": 50,
+  "extraCostPerUnit": 0,
+  "reserveMode": "fixed",
+  "reservePercent": 3,
+  "reserveFixedPerUnit": 0.5,
+  "desiredMarginPercent": 40,
+  "vatEnabled": true,
+  "vatRatePercent": 20,
+  "inputVatCreditEnabled": false,
+  "profitTaxRatePercent": 15,
+  "paymentFeePercent": 0,
+  "paymentFeeFixed": 0,
+  "scenarioMinMargin": 25,
+  "scenarioStandardMargin": 40,
+  "scenarioPremiumMargin": 55
+}

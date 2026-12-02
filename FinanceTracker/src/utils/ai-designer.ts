@@ -244,6 +244,29 @@ export interface DrawStroke {
   points: Array<{ x: number; y: number }>; // normalized 0..100 coordinates
 }
 
+export type StudioLayer =
+  | {
+      id: string;
+      kind: 'image';
+      name: string;
+      visible: boolean;
+      data: HoodieImageLayer;
+    }
+  | {
+      id: string;
+      kind: 'draw';
+      name: string;
+      visible: boolean;
+      strokes: DrawStroke[];
+    }
+  | {
+      id: string;
+      kind: 'text';
+      name: string;
+      visible: boolean;
+      data: HoodieObjectLayer;
+    };
+
 export const BRUSH_ART_MASK_SVG = `url("data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="none">
     <path fill="black" d="M22,26 C36,12 58,19 78,12 C102,4 128,15 152,11 C172,8 186,22 184,40 C193,58 182,76 190,96 C196,114 184,132 188,150 C192,168 176,184 156,183 C136,192 114,182 94,188 C70,194 48,183 28,185 C12,186 7,168 14,150 C4,130 16,112 9,92 C3,72 17,56 12,38 C10,28 16,30 22,26 Z"/>

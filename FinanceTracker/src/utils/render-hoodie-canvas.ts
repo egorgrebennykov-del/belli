@@ -5,6 +5,7 @@ import {
   HoodieObjectLayer,
   HoodiePattern,
   HoodiePrintStyle,
+  StudioLayer,
 } from '@/utils/ai-designer';
 
 function loadBrowserImage(src: string): Promise<HTMLImageElement | null> {
@@ -174,6 +175,88 @@ async function drawSingleImageLayer(
   ctx.restore();
 }
 
+function drawStrokeList(ctx: CanvasRenderingContext2D, size: number, strokes: DrawStroke[]) {
+  for (const stroke of strokes) {
+    if (stroke.points.length < 1) continue;
+    ctx.save();
+    ctx.globalAlpha = stroke.opacity;
+    ctx.strokeStyle = stroke.color;
+    ctx.fillStyle = stroke.color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const pxWidth = Math.max(2, (stroke.width / 100) * size);
+    ctx.lineWidth = pxWidth;
+
+    if (stroke.style === 'airbrush') {
+      ctx.shadowColor = stroke.color;
+      ctx.shadowBlur = pxWidth * 1.4;
+    } else if (stroke.style === 'neon') {
+      ctx.shadowColor = stroke.color;
+      ctx.shadowBlur = pxWidth * 2.2;
+    }
+
+    ctx.beginPath();
+    const p0 = stroke.points[0];
+    ctx.moveTo((p0.x / 100) * size, (p0.y / 100) * size);
+    if (stroke.points.length === 1) {
+      ctx.lineTo((p0.x / 100) * size + 0.1, (p0.y / 100) * size + 0.1);
+    } else {
+      for (let i = 1; i < stroke.points.length; i++) {
+        const pt = stroke.points[i];
+        ctx.lineTo((pt.x / 100) * size, (pt.y / 100) * size);
+      }
+    }
+    ctx.stroke();
+
+    if (stroke.style === 'neon') {
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = Math.max(1.5, pxWidth * 0.38);
+      ctx.shadowBlur = 4;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawSingleTextObject(ctx: CanvasRenderingContext2D, size: number, obj: HoodieObjectLayer) {
+  ctx.save();
+  const ox = (obj.x / 100) * size;
+  const oy = (obj.y / 100) * size;
+  ctx.translate(ox, oy);
+  ctx.rotate((obj.rotation * Math.PI) / 180);
+
+  const fontDef = getFontDef(obj.fontId);
+  const px = Math.round(obj.size * 1.65);
+  const displayText =
+    fontDef.uppercase && obj.kind === 'text' ? obj.content.toUpperCase() : obj.content;
+  ctx.font = `${fontDef.fontStyle} ${fontDef.fontWeight} ${px}px ${fontDef.fontFamily}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  if (fontDef.neon) {
+    ctx.shadowColor = obj.color;
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = obj.color;
+    ctx.fillText(displayText, 0, 0);
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(displayText, 0, 0);
+  } else if (fontDef.outline) {
+    ctx.strokeStyle = obj.color;
+    ctx.lineWidth = Math.max(2, px * 0.06);
+    ctx.strokeText(displayText, 0, 0);
+  } else {
+    if (fontDef.id === 'editorial-italic' || fontDef.id === 'pacific-cursive') {
+      ctx.shadowColor = 'rgba(0,0,0,0.4)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+    }
+    ctx.fillStyle = obj.color;
+    ctx.fillText(displayText, 0, 0);
+  }
+  ctx.restore();
+}
+
 export async function renderHoodieToPngBase64(params: {
   position: 'front' | 'back';
   colorMode: 'solid' | 'gradient';
@@ -182,9 +265,10 @@ export async function renderHoodieToPngBase64(params: {
   gradientAngle: number;
   pattern: HoodiePattern;
   patternAccentHex: string;
+  layers?: StudioLayer[];
   imageLayers?: HoodieImageLayer[];
   strokes?: DrawStroke[];
-  objects: HoodieObjectLayer[];
+  objects?: HoodieObjectLayer[];
 }): Promise<string | undefined> {
   if (process.env.EXPO_OS !== 'web' || typeof document === 'undefined') {
     return undefined;
@@ -277,90 +361,26 @@ export async function renderHoodieToPngBase64(params: {
     ctx.restore();
   }
 
-  // 3. Multiple Photo Layers (in order, anywhere on the hoodie!)
-  for (const layer of params.imageLayers ?? []) {
-    await drawSingleImageLayer(ctx, size, layer);
-  }
-
-  // 4. Freehand Drawing Strokes (Marker, Airbrush, Neon Glow)
-  for (const stroke of params.strokes ?? []) {
-    if (stroke.points.length < 1) continue;
-    ctx.save();
-    ctx.globalAlpha = stroke.opacity;
-    ctx.strokeStyle = stroke.color;
-    ctx.fillStyle = stroke.color;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const pxWidth = Math.max(2, (stroke.width / 100) * size);
-    ctx.lineWidth = pxWidth;
-
-    if (stroke.style === 'airbrush') {
-      ctx.shadowColor = stroke.color;
-      ctx.shadowBlur = pxWidth * 1.4;
-    } else if (stroke.style === 'neon') {
-      ctx.shadowColor = stroke.color;
-      ctx.shadowBlur = pxWidth * 2.2;
-    }
-
-    ctx.beginPath();
-    const p0 = stroke.points[0];
-    ctx.moveTo((p0.x / 100) * size, (p0.y / 100) * size);
-    if (stroke.points.length === 1) {
-      ctx.lineTo((p0.x / 100) * size + 0.1, (p0.y / 100) * size + 0.1);
-    } else {
-      for (let i = 1; i < stroke.points.length; i++) {
-        const pt = stroke.points[i];
-        ctx.lineTo((pt.x / 100) * size, (pt.y / 100) * size);
+  // 3. Render Unified Layers in EXACT bottom-to-top Z-Order (skipping hidden layers)
+  if (params.layers && params.layers.length > 0) {
+    for (const layer of params.layers) {
+      if (!layer.visible) continue;
+      if (layer.kind === 'image') {
+        await drawSingleImageLayer(ctx, size, layer.data);
+      } else if (layer.kind === 'draw') {
+        drawStrokeList(ctx, size, layer.strokes);
+      } else if (layer.kind === 'text') {
+        drawSingleTextObject(ctx, size, layer.data);
       }
     }
-    ctx.stroke();
-
-    if (stroke.style === 'neon') {
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = Math.max(1.5, pxWidth * 0.38);
-      ctx.shadowBlur = 4;
-      ctx.stroke();
+  } else {
+    for (const layer of params.imageLayers ?? []) {
+      await drawSingleImageLayer(ctx, size, layer);
     }
-    ctx.restore();
-  }
-
-  // 5. Typography & Symbol Layers (All 8 Font Styles!)
-  for (const obj of params.objects) {
-    ctx.save();
-    const ox = (obj.x / 100) * size;
-    const oy = (obj.y / 100) * size;
-    ctx.translate(ox, oy);
-    ctx.rotate((obj.rotation * Math.PI) / 180);
-
-    const fontDef = getFontDef(obj.fontId);
-    const px = Math.round(obj.size * 1.65);
-    const displayText = fontDef.uppercase && obj.kind === 'text' ? obj.content.toUpperCase() : obj.content;
-    ctx.font = `${fontDef.fontStyle} ${fontDef.fontWeight} ${px}px ${fontDef.fontFamily}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    if (fontDef.neon) {
-      ctx.shadowColor = obj.color;
-      ctx.shadowBlur = 18;
-      ctx.fillStyle = obj.color;
-      ctx.fillText(displayText, 0, 0);
-      ctx.shadowBlur = 6;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(displayText, 0, 0);
-    } else if (fontDef.outline) {
-      ctx.strokeStyle = obj.color;
-      ctx.lineWidth = Math.max(2, px * 0.06);
-      ctx.strokeText(displayText, 0, 0);
-    } else {
-      if (fontDef.id === 'editorial-italic' || fontDef.id === 'pacific-cursive') {
-        ctx.shadowColor = 'rgba(0,0,0,0.4)';
-        ctx.shadowBlur = 8;
-        ctx.shadowOffsetY = 3;
-      }
-      ctx.fillStyle = obj.color;
-      ctx.fillText(displayText, 0, 0);
+    drawStrokeList(ctx, size, params.strokes ?? []);
+    for (const obj of params.objects ?? []) {
+      drawSingleTextObject(ctx, size, obj);
     }
-    ctx.restore();
   }
 
   // 6. Inverted Cutout Mask (Clips everything strictly to the hoodie silhouette!)

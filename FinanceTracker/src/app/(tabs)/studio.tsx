@@ -34,11 +34,12 @@ import {
   HoodieObjectLayer,
   HoodiePattern,
   HoodiePrintStyle,
+  StudioLayer,
   VINTAGE_POSTER_MASK_SVG,
 } from '@/utils/ai-designer';
 import { renderHoodieToPngBase64 } from '@/utils/render-hoodie-canvas';
 
-type StudioTab = 'fabric' | 'draw' | 'text' | 'photos' | 'publish';
+type StudioTab = 'fabric' | 'layers' | 'draw' | 'text' | 'photos' | 'publish';
 type CanvasMode = 'select' | 'draw';
 
 const GRADIENT_PRESETS = [
@@ -147,6 +148,14 @@ function pointsToSvgPath(points: Array<{ x: number; y: number }>): string {
   return d;
 }
 
+const INITIAL_DRAW_LAYER: StudioLayer = {
+  id: 'draw-layer-1',
+  kind: 'draw',
+  name: 'Brush Layer 1',
+  visible: true,
+  strokes: [],
+};
+
 export default function CustomHoodieStudioScreen() {
   const colors = useBelliColors();
   const router = useRouter();
@@ -159,7 +168,7 @@ export default function CustomHoodieStudioScreen() {
   const { addToBag } = useBag();
 
   // Studio navigation & interaction mode
-  const [activeTab, setActiveTab] = useState<StudioTab>('fabric');
+  const [activeTab, setActiveTab] = useState<StudioTab>('layers');
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('select');
   const [position, setPosition] = useState<'front' | 'back'>('front');
 
@@ -173,36 +182,37 @@ export default function CustomHoodieStudioScreen() {
   const [pattern, setPattern] = useState<HoodiePattern>('solid');
   const [patternAccentHex, setPatternAccentHex] = useState<string>('#8B72FF');
 
-  // Freehand Drawing state
-  const [strokes, setStrokes] = useState<DrawStroke[]>([]);
+  // UNIFIED LAYER STACK (bottom-to-top Z-Order: photos, draw layers, text/symbols!)
+  const [layers, setLayers] = useState<StudioLayer[]>([INITIAL_DRAW_LAYER]);
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(INITIAL_DRAW_LAYER.id);
+
+  // Freehand Drawing brush settings
   const [activeStroke, setActiveStroke] = useState<DrawStroke | null>(null);
   const [brushColor, setBrushColor] = useState<string>('#FAF7F2');
-  const [brushWidth, setBrushWidth] = useState<number>(2.4); // 0.6..9 in 0..100 coords
+  const [brushWidth, setBrushWidth] = useState<number>(2.4);
   const [brushOpacity, setBrushOpacity] = useState<number>(1);
   const [brushStyle, setBrushStyle] = useState<BrushStyle>('marker');
   const isDrawingRef = useRef(false);
 
-  // Multiple Photo Layers
-  const [imageLayers, setImageLayers] = useState<HoodieImageLayer[]>([]);
-  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  // Photo URL draft & Text drafts
   const [customUrlInput, setCustomUrlInput] = useState<string>('');
-
-  // Unlimited Text & Symbol Layers (8 Fonts)
-  const [objects, setObjects] = useState<HoodieObjectLayer[]>([]);
-  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState<string>('WAVIE');
   const [draftFontId, setDraftFontId] = useState<HoodieFontId>('street-bold');
   const [draftTextColor, setDraftTextColor] = useState<string>('#FAF7F2');
 
   // Direct drag state + strict hoodie silhouette alpha mask
-  const dragTargetRef = useRef<{
-    type: 'image' | 'object';
-    id: string;
-  } | null>(null);
+  const dragLayerIdRef = useRef<string | null>(null);
   const canvasBoxRef = useRef<React.ComponentRef<typeof View>>(null);
   const hoodieMaskDataRef = useRef<Uint8ClampedArray | null>(null);
 
-  // Load Google Fonts & exact hoodie silhouette pixel mask on Web
+  // Publish / Marketplace / Bag settings
+  const [title, setTitle] = useState('My Custom Wavie Hoodie');
+  const [selectedSize, setSelectedSize] = useState<string>('M');
+  const [retailPrice, setRetailPrice] = useState<string>('35');
+  const [royaltyPercent, setRoyaltyPercent] = useState<number>(15);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [publishNotice, setPublishNotice] = useState<string | null>(null);
+
   useEffect(() => {
     ensureStudioFontsLoaded();
   }, []);
@@ -223,7 +233,6 @@ export default function CustomHoodieStudioScreen() {
         c.height = size;
         const ctx = c.getContext('2d');
         if (!ctx) return;
-        // Match the 96% centered mockup alignment inside the canvas stage
         const pad = size * 0.02;
         ctx.drawImage(img, pad, pad, size - pad * 2, size - pad * 2);
         hoodieMaskDataRef.current = ctx.getImageData(0, 0, size, size).data;
@@ -234,7 +243,6 @@ export default function CustomHoodieStudioScreen() {
     img.src = maskSrc;
   }, [position]);
 
-  // Exact pixel hit-test: returns true ONLY when (xPct, yPct) is strictly on the hoodie fabric!
   const isPointInsideHoodie = (xPct: number, yPct: number): boolean => {
     const mask = hoodieMaskDataRef.current;
     if (mask) {
@@ -244,29 +252,36 @@ export default function CustomHoodieStudioScreen() {
       const alpha = mask[(py * size + px) * 4 + 3];
       return alpha > 40;
     }
-    // Geometric fallback before mask finishes loading
     return xPct >= 14 && xPct <= 86 && yPct >= 10 && yPct <= 88;
   };
-
-  // Publish / Marketplace / Bag settings
-  const [title, setTitle] = useState('My Custom Wavie Hoodie');
-  const [selectedSize, setSelectedSize] = useState<string>('M');
-  const [retailPrice, setRetailPrice] = useState<string>('35');
-  const [royaltyPercent, setRoyaltyPercent] = useState<number>(15);
-  const [syncError, setSyncError] = useState<string | null>(null);
-  const [publishNotice, setPublishNotice] = useState<string | null>(null);
 
   const editingHex =
     colorMode === 'gradient' && activeStop === 'secondary' ? gradientEndHex : customHex;
   const rgb = useMemo(() => hexToRgb(editingHex), [editingHex]);
-  const selectedImage = useMemo(
-    () => imageLayers.find((img) => img.id === selectedImageId) ?? null,
-    [imageLayers, selectedImageId]
+
+  const selectedLayer = useMemo(
+    () => layers.find((l) => l.id === selectedLayerId) ?? null,
+    [layers, selectedLayerId]
   );
-  const selectedObject = useMemo(
-    () => objects.find((obj) => obj.id === selectedObjectId) ?? null,
-    [objects, selectedObjectId]
+
+  // Active target draw layer (selected draw layer, or top-most draw layer)
+  const activeDrawLayer = useMemo(() => {
+    if (selectedLayer?.kind === 'draw') return selectedLayer;
+    for (let i = layers.length - 1; i >= 0; i--) {
+      if (layers[i].kind === 'draw') return layers[i];
+    }
+    return null;
+  }, [layers, selectedLayer]);
+
+  const selectedImage = selectedLayer?.kind === 'image' ? selectedLayer.data : null;
+  const selectedObject = selectedLayer?.kind === 'text' ? selectedLayer.data : null;
+
+  const totalStrokesCount = useMemo(
+    () => layers.reduce((sum, l) => sum + (l.kind === 'draw' ? l.strokes.length : 0), 0),
+    [layers]
   );
+  const imageCount = useMemo(() => layers.filter((l) => l.kind === 'image').length, [layers]);
+  const textCount = useMemo(() => layers.filter((l) => l.kind === 'text').length, [layers]);
 
   const applyActiveColor = (nextHex: string) => {
     const upper = nextHex.toUpperCase();
@@ -278,7 +293,142 @@ export default function CustomHoodieStudioScreen() {
     }
   };
 
-  // Convert a pointer event inside the canvas box into normalized 0..100 coordinates
+  // Layer Stack Management Helpers
+  const createDrawLayer = () => {
+    const count = layers.filter((l) => l.kind === 'draw').length + 1;
+    const next: StudioLayer = {
+      id: `draw-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      kind: 'draw',
+      name: `Brush Layer ${count}`,
+      visible: true,
+      strokes: [],
+    };
+    setLayers((prev) => [...prev, next]);
+    setSelectedLayerId(next.id);
+    setCanvasMode('draw');
+  };
+
+  const moveLayer = (id: string, direction: 'up' | 'down') => {
+    setLayers((prev) => {
+      const idx = prev.findIndex((l) => l.id === id);
+      if (idx < 0) return prev;
+      // In z-order array, higher index = closer to front (UP)
+      const targetIdx = direction === 'up' ? idx + 1 : idx - 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(targetIdx, 0, item);
+      return copy;
+    });
+  };
+
+  const toggleLayerVisibility = (id: string) => {
+    setLayers((prev) =>
+      prev.map((l) => (l.id === id ? { ...l, visible: !l.visible } : l))
+    );
+  };
+
+  const duplicateLayer = (id: string) => {
+    const src = layers.find((l) => l.id === id);
+    if (!src) return;
+    const newId = `${src.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    let clone: StudioLayer;
+    if (src.kind === 'image') {
+      clone = {
+        ...src,
+        id: newId,
+        name: `${src.name} copy`,
+        data: {
+          ...src.data,
+          id: newId,
+          x: Math.min(82, src.data.x + 5),
+          y: Math.min(82, src.data.y + 5),
+        },
+      };
+    } else if (src.kind === 'text') {
+      clone = {
+        ...src,
+        id: newId,
+        name: `${src.name} copy`,
+        data: {
+          ...src.data,
+          id: newId,
+          x: Math.min(82, src.data.x + 5),
+          y: Math.min(82, src.data.y + 5),
+        },
+      };
+    } else {
+      clone = {
+        ...src,
+        id: newId,
+        name: `${src.name} copy`,
+        strokes: src.strokes.map((s) => ({
+          ...s,
+          id: `${s.id}-c`,
+          points: s.points.map((p) => ({ ...p })),
+        })),
+      };
+    }
+    setLayers((prev) => [...prev, clone]);
+    setSelectedLayerId(clone.id);
+  };
+
+  const deleteLayer = (id: string) => {
+    setLayers((prev) => prev.filter((l) => l.id !== id));
+    if (selectedLayerId === id) setSelectedLayerId(null);
+  };
+
+  const commitStrokeToActiveDrawLayer = (stroke: DrawStroke) => {
+    if (stroke.points.length === 0) return;
+    setLayers((prev) => {
+      // Find selected draw layer or top-most draw layer
+      let targetIdx = prev.findIndex((l) => l.id === selectedLayerId && l.kind === 'draw');
+      if (targetIdx < 0) {
+        for (let i = prev.length - 1; i >= 0; i--) {
+          if (prev[i].kind === 'draw') {
+            targetIdx = i;
+            break;
+          }
+        }
+      }
+      if (targetIdx < 0) {
+        const newLayer: StudioLayer = {
+          id: `draw-${Date.now()}`,
+          kind: 'draw',
+          name: 'Brush Layer 1',
+          visible: true,
+          strokes: [stroke],
+        };
+        setSelectedLayerId(newLayer.id);
+        return [...prev, newLayer];
+      }
+      return prev.map((l, i) =>
+        i === targetIdx && l.kind === 'draw' ? { ...l, strokes: [...l.strokes, stroke] } : l
+      );
+    });
+  };
+
+  const undoLastStroke = () => {
+    if (!activeDrawLayer || activeDrawLayer.kind !== 'draw') return;
+    setLayers((prev) =>
+      prev.map((l) =>
+        l.id === activeDrawLayer.id && l.kind === 'draw'
+          ? { ...l, strokes: l.strokes.slice(0, -1) }
+          : l
+      )
+    );
+  };
+
+  const clearActiveDrawLayer = () => {
+    if (!activeDrawLayer || activeDrawLayer.kind !== 'draw') return;
+    setLayers((prev) =>
+      prev.map((l) =>
+        l.id === activeDrawLayer.id && l.kind === 'draw' ? { ...l, strokes: [] } : l
+      )
+    );
+  };
+
+  // Convert pointer event to 0..100 coordinates
   const getNormalizedPoint = (e: GestureResponderEvent): { x: number; y: number } | null => {
     const ne = e.nativeEvent as unknown as {
       locationX?: number;
@@ -286,7 +436,6 @@ export default function CustomHoodieStudioScreen() {
       clientX?: number;
       clientY?: number;
     };
-
     if (process.env.EXPO_OS === 'web' && canvasBoxRef.current && ne.clientX != null && ne.clientY != null) {
       const el = canvasBoxRef.current as unknown as HTMLElement;
       if (typeof el.getBoundingClientRect === 'function') {
@@ -299,7 +448,6 @@ export default function CustomHoodieStudioScreen() {
         }
       }
     }
-
     if (ne.locationX != null && ne.locationY != null && canvasSize > 0) {
       return {
         x: Math.max(0, Math.min(100, (ne.locationX / canvasSize) * 100)),
@@ -309,15 +457,14 @@ export default function CustomHoodieStudioScreen() {
     return null;
   };
 
-  // Canvas pointer handlers for Freehand Drawing & Direct Drag-to-Move (STRICTLY ON HOODIE ONLY!)
+  // Canvas pointer handlers (STRICTLY ON HOODIE ONLY!)
   const handleCanvasGrant = (e: GestureResponderEvent) => {
     const pt = getNormalizedPoint(e);
     if (!pt) return;
 
     if (canvasMode === 'draw') {
-      // Strictly block drawing outside the hoodie silhouette!
       if (!isPointInsideHoodie(pt.x, pt.y)) {
-        isDrawingRef.current = true; // allow re-entering if user drags onto hoodie
+        isDrawingRef.current = true;
         setActiveStroke(null);
         return;
       }
@@ -333,21 +480,21 @@ export default function CustomHoodieStudioScreen() {
       return;
     }
 
-    // In Select mode: if a layer is already selected and pointer is near it, start dragging it directly
-    if (selectedObject) {
-      const dx = Math.abs(pt.x - selectedObject.x);
-      const dy = Math.abs(pt.y - selectedObject.y);
-      if (dx < 18 && dy < 12) {
-        dragTargetRef.current = { type: 'object', id: selectedObject.id };
-        return;
-      }
-    }
-    if (selectedImage && selectedImage.maskStyle !== 'all-over') {
-      const dx = Math.abs(pt.x - selectedImage.x);
-      const dy = Math.abs(pt.y - selectedImage.y);
-      if (dx < 24 * selectedImage.scale && dy < 24 * selectedImage.scale) {
-        dragTargetRef.current = { type: 'image', id: selectedImage.id };
-        return;
+    if (selectedLayer && selectedLayer.visible) {
+      if (selectedLayer.kind === 'text') {
+        const dx = Math.abs(pt.x - selectedLayer.data.x);
+        const dy = Math.abs(pt.y - selectedLayer.data.y);
+        if (dx < 18 && dy < 12) {
+          dragLayerIdRef.current = selectedLayer.id;
+          return;
+        }
+      } else if (selectedLayer.kind === 'image' && selectedLayer.data.maskStyle !== 'all-over') {
+        const dx = Math.abs(pt.x - selectedLayer.data.x);
+        const dy = Math.abs(pt.y - selectedLayer.data.y);
+        if (dx < 24 * selectedLayer.data.scale && dy < 24 * selectedLayer.data.scale) {
+          dragLayerIdRef.current = selectedLayer.id;
+          return;
+        }
       }
     }
   };
@@ -358,18 +505,14 @@ export default function CustomHoodieStudioScreen() {
 
     if (canvasMode === 'draw' && isDrawingRef.current) {
       if (!isPointInsideHoodie(pt.x, pt.y)) {
-        // Left the hoodie: finalize current stroke so nothing ever draws outside the garment!
         setActiveStroke((current) => {
-          if (current && current.points.length > 0) {
-            setStrokes((prev) => [...prev, current]);
-          }
+          if (current && current.points.length > 0) commitStrokeToActiveDrawLayer(current);
           return null;
         });
         return;
       }
       setActiveStroke((prev) => {
         if (!prev) {
-          // Re-entered the hoodie while holding pointer: start a fresh stroke inside!
           return {
             id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
             color: brushColor,
@@ -386,19 +529,19 @@ export default function CustomHoodieStudioScreen() {
       return;
     }
 
-    const drag = dragTargetRef.current;
-    if (drag) {
-      // Strictly keep dragged photos and text inside the hoodie silhouette!
+    const dragId = dragLayerIdRef.current;
+    if (dragId) {
       if (!isPointInsideHoodie(pt.x, pt.y)) return;
       const rx = Math.round(pt.x);
       const ry = Math.round(pt.y);
-      if (drag.type === 'object') {
-        setObjects((prev) => prev.map((o) => (o.id === drag.id ? { ...o, x: rx, y: ry } : o)));
-      } else {
-        setImageLayers((prev) =>
-          prev.map((img) => (img.id === drag.id ? { ...img, x: rx, y: ry } : img))
-        );
-      }
+      setLayers((prev) =>
+        prev.map((l) => {
+          if (l.id !== dragId) return l;
+          if (l.kind === 'text') return { ...l, data: { ...l.data, x: rx, y: ry } };
+          if (l.kind === 'image') return { ...l, data: { ...l.data, x: rx, y: ry } };
+          return l;
+        })
+      );
     }
   };
 
@@ -406,33 +549,36 @@ export default function CustomHoodieStudioScreen() {
     if (canvasMode === 'draw' && isDrawingRef.current) {
       isDrawingRef.current = false;
       setActiveStroke((current) => {
-        if (current && current.points.length > 0) {
-          setStrokes((prev) => [...prev, current]);
-        }
+        if (current && current.points.length > 0) commitStrokeToActiveDrawLayer(current);
         return null;
       });
     }
-    dragTargetRef.current = null;
+    dragLayerIdRef.current = null;
   };
 
-  // Photo layer helpers
+  // Add / Edit Photo Layer
   const addImageLayer = (uri: string, label: string, base64?: string) => {
-    const offset = (imageLayers.length % 4) * 5;
-    const next: HoodieImageLayer = {
-      id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      uri,
-      base64,
-      label,
-      x: 50 + offset - 5,
-      y: 48 + offset - 5,
-      scale: 0.85,
-      rotation: 0,
-      opacity: 1,
-      maskStyle: 'raw',
+    const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const nextLayer: StudioLayer = {
+      id,
+      kind: 'image',
+      name: label,
+      visible: true,
+      data: {
+        id,
+        uri,
+        base64,
+        label,
+        x: 50,
+        y: 48,
+        scale: 0.85,
+        rotation: 0,
+        opacity: 1,
+        maskStyle: 'raw',
+      },
     };
-    setImageLayers((prev) => [...prev, next]);
-    setSelectedImageId(next.id);
-    setSelectedObjectId(null);
+    setLayers((prev) => [...prev, nextLayer]);
+    setSelectedLayerId(id);
     setCanvasMode('select');
   };
 
@@ -450,83 +596,96 @@ export default function CustomHoodieStudioScreen() {
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
-      addImageLayer(
-        asset.uri,
-        `Photo #${imageLayers.length + 1}`,
-        asset.base64 ?? undefined
-      );
+      addImageLayer(asset.uri, `Photo ${imageCount + 1}`, asset.base64 ?? undefined);
     }
   };
 
   const updateSelectedImage = (patch: Partial<HoodieImageLayer>) => {
-    if (!selectedImageId) return;
-    setImageLayers((prev) =>
-      prev.map((img) => {
-        if (img.id !== selectedImageId) return img;
-        const nextX = patch.x ?? img.x;
-        const nextY = patch.y ?? img.y;
+    if (!selectedLayerId) return;
+    setLayers((prev) =>
+      prev.map((l) => {
+        if (l.id !== selectedLayerId || l.kind !== 'image') return l;
+        const nextX = patch.x ?? l.data.x;
+        const nextY = patch.y ?? l.data.y;
         if ((patch.x !== undefined || patch.y !== undefined) && !isPointInsideHoodie(nextX, nextY)) {
-          return img;
+          return l;
         }
-        return { ...img, ...patch };
+        return { ...l, data: { ...l.data, ...patch } };
       })
     );
   };
 
-  // Text & Symbol layer helpers
+  // Add / Edit Text & Symbol Layer
   const addTextLayer = () => {
     const text = draftText.trim() || 'WAVIE';
-    const next: HoodieObjectLayer = {
-      id: `txt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    const id = `txt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const nextLayer: StudioLayer = {
+      id,
       kind: 'text',
-      content: text,
-      x: 50,
-      y: 45 + ((objects.length * 8) % 30),
-      size: 22,
-      rotation: 0,
-      color: draftTextColor,
-      fontId: draftFontId,
+      name: text.slice(0, 18),
+      visible: true,
+      data: {
+        id,
+        kind: 'text',
+        content: text,
+        x: 50,
+        y: 44 + ((textCount * 7) % 28),
+        size: 22,
+        rotation: 0,
+        color: draftTextColor,
+        fontId: draftFontId,
+      },
     };
-    setObjects((prev) => [...prev, next]);
-    setSelectedObjectId(next.id);
-    setSelectedImageId(null);
+    setLayers((prev) => [...prev, nextLayer]);
+    setSelectedLayerId(id);
     setCanvasMode('select');
   };
 
   const addSymbolLayer = (sym: string) => {
-    const next: HoodieObjectLayer = {
-      id: `sym-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      kind: 'symbol',
-      content: sym,
-      x: objects.length % 2 === 0 ? 22 : 78,
-      y: 52,
-      size: 24,
-      rotation: 0,
-      color: draftTextColor,
-      fontId: 'street-bold',
+    const id = `sym-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const nextLayer: StudioLayer = {
+      id,
+      kind: 'text',
+      name: `Symbol ${sym}`,
+      visible: true,
+      data: {
+        id,
+        kind: 'symbol',
+        content: sym,
+        x: textCount % 2 === 0 ? 22 : 78,
+        y: 52,
+        size: 24,
+        rotation: 0,
+        color: draftTextColor,
+        fontId: 'street-bold',
+      },
     };
-    setObjects((prev) => [...prev, next]);
-    setSelectedObjectId(next.id);
-    setSelectedImageId(null);
+    setLayers((prev) => [...prev, nextLayer]);
+    setSelectedLayerId(id);
     setCanvasMode('select');
   };
 
   const updateSelectedObject = (patch: Partial<HoodieObjectLayer>) => {
-    if (!selectedObjectId) return;
-    setObjects((prev) =>
-      prev.map((obj) => {
-        if (obj.id !== selectedObjectId) return obj;
-        const nextX = patch.x ?? obj.x;
-        const nextY = patch.y ?? obj.y;
+    if (!selectedLayerId) return;
+    setLayers((prev) =>
+      prev.map((l) => {
+        if (l.id !== selectedLayerId || l.kind !== 'text') return l;
+        const nextX = patch.x ?? l.data.x;
+        const nextY = patch.y ?? l.data.y;
         if ((patch.x !== undefined || patch.y !== undefined) && !isPointInsideHoodie(nextX, nextY)) {
-          return obj;
+          return l;
         }
-        return { ...obj, ...patch };
+        const nextContent = patch.content ?? l.data.content;
+        return {
+          ...l,
+          name: l.data.kind === 'text' ? nextContent.slice(0, 18) || 'Text' : l.name,
+          data: { ...l.data, ...patch },
+        };
       })
     );
   };
 
-  // Save / Publish / Add to Bag mutation
+  // Save / Publish / Add to Bag
   const syncMutation = useMutation({
     mutationFn: async (mode: 'bag' | 'publish') => {
       const parsedPrice = Math.max(15, Number(retailPrice.replace(',', '.')) || 35);
@@ -545,12 +704,15 @@ export default function CustomHoodieStudioScreen() {
         gradientAngle,
         pattern,
         patternAccentHex,
-        imageLayers,
-        strokes,
-        objects,
+        layers,
       });
 
-      const primaryPhoto = imageLayers[0];
+      const firstPhoto = layers.find((l) => l.kind === 'image' && l.visible);
+      const firstPhotoData = firstPhoto?.kind === 'image' ? firstPhoto.data : null;
+      const textObjects = layers
+        .filter((l): l is Extract<StudioLayer, { kind: 'text' }> => l.kind === 'text' && l.visible)
+        .map((l) => l.data);
+
       const creatorUsername = user?.email?.split('@')[0] || user?.displayName || 'creator';
       const colorSummary =
         colorMode === 'gradient'
@@ -559,8 +721,8 @@ export default function CustomHoodieStudioScreen() {
 
       const description =
         mode === 'publish'
-          ? `Creator Hoodie by @${creatorUsername} (${royaltyPercent}% royalty). ${selectedSize}, ${position}, ${colorSummary}. ${imageLayers.length} photo(s), ${strokes.length} brush stroke(s), ${objects.length} text layer(s).`
-          : `Personal Custom Hoodie (${selectedSize}, ${position}, ${colorSummary}). ${imageLayers.length} photo(s), ${strokes.length} brush stroke(s), ${objects.length} text layer(s).`;
+          ? `Creator Hoodie by @${creatorUsername} (${royaltyPercent}% royalty). ${selectedSize}, ${position}, ${colorSummary}. ${layers.length} custom layer(s).`
+          : `Personal Custom Hoodie (${selectedSize}, ${position}, ${colorSummary}). ${layers.length} custom layer(s).`;
 
       const saved = await saveHoodieToProjectStorage({
         title: title.trim() || 'Custom Wavie Hoodie',
@@ -580,14 +742,14 @@ export default function CustomHoodieStudioScreen() {
         gradient_angle: gradientAngle,
         fabric_pattern: pattern,
         print_side: position,
-        artwork_x: primaryPhoto?.x ?? 50,
-        artwork_y: primaryPhoto?.y ?? 46,
-        artwork_scale: primaryPhoto?.scale ?? 1,
+        artwork_x: firstPhotoData?.x ?? 50,
+        artwork_y: firstPhotoData?.y ?? 46,
+        artwork_scale: firstPhotoData?.scale ?? 1,
         selected_size: selectedSize,
-        objects_json: objects,
+        objects_json: textObjects,
         hoodieImageBase64,
-        artworkBase64: primaryPhoto?.base64,
-        artworkUrl: primaryPhoto?.base64 ? undefined : primaryPhoto?.uri ?? null,
+        artworkBase64: firstPhotoData?.base64,
+        artworkUrl: firstPhotoData?.base64 ? undefined : firstPhotoData?.uri ?? null,
         creator_id: user?.id ?? null,
         creator_username: creatorUsername,
         creator_name: user?.displayName ?? 'Wavie Creator',
@@ -614,8 +776,6 @@ export default function CustomHoodieStudioScreen() {
     },
   });
 
-  const allStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
-
   const gradientBackgroundStyle =
     colorMode === 'gradient' && process.env.EXPO_OS === 'web'
       ? ({
@@ -632,7 +792,58 @@ export default function CustomHoodieStudioScreen() {
     gap: spacing.sm,
   } as const;
 
-  // Render the Interactive Hoodie Canvas Column
+  const renderSvgStrokes = (strokeList: DrawStroke[]) => {
+    if (process.env.EXPO_OS !== 'web' || strokeList.length === 0) return null;
+    return (
+      <View
+        pointerEvents="none"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+        {React.createElement(
+          'svg',
+          {
+            viewBox: '0 0 100 100',
+            preserveAspectRatio: 'none',
+            style: { width: '100%', height: '100%', display: 'block' },
+          },
+          strokeList.map((stk) => {
+            const d = pointsToSvgPath(stk.points);
+            const filterStyle =
+              stk.style === 'airbrush'
+                ? `drop-shadow(0 0 ${stk.width * 0.9}px ${stk.color})`
+                : stk.style === 'neon'
+                  ? `drop-shadow(0 0 ${stk.width * 1.4}px ${stk.color})`
+                  : undefined;
+            return React.createElement(
+              'g',
+              { key: stk.id, style: filterStyle ? { filter: filterStyle } : undefined },
+              React.createElement('path', {
+                d,
+                fill: 'none',
+                stroke: stk.color,
+                strokeWidth: stk.width,
+                strokeOpacity: stk.opacity,
+                strokeLinecap: 'round',
+                strokeLinejoin: 'round',
+              }),
+              stk.style === 'neon'
+                ? React.createElement('path', {
+                    d,
+                    fill: 'none',
+                    stroke: '#FFFFFF',
+                    strokeWidth: Math.max(0.4, stk.width * 0.36),
+                    strokeOpacity: stk.opacity,
+                    strokeLinecap: 'round',
+                    strokeLinejoin: 'round',
+                  })
+                : null
+            );
+          })
+        )}
+      </View>
+    );
+  };
+
+  // Interactive Hoodie Canvas Column
   const canvasColumn = (
     <View style={{ alignItems: 'center', gap: spacing.sm, width: isWide ? canvasSize + 24 : '100%' }}>
       {/* Top Quick Mode Bar */}
@@ -667,8 +878,6 @@ export default function CustomHoodieStudioScreen() {
           onPress={() => {
             setCanvasMode('draw');
             setActiveTab('draw');
-            setSelectedImageId(null);
-            setSelectedObjectId(null);
           }}
           style={{
             paddingHorizontal: 12,
@@ -702,9 +911,9 @@ export default function CustomHoodieStudioScreen() {
           </Text>
         </Pressable>
 
-        {strokes.length > 0 ? (
+        {totalStrokesCount > 0 ? (
           <Pressable
-            onPress={() => setStrokes((prev) => prev.slice(0, -1))}
+            onPress={undoLastStroke}
             style={{
               paddingHorizontal: 10,
               paddingVertical: 7,
@@ -750,7 +959,7 @@ export default function CustomHoodieStudioScreen() {
               } as Record<string, unknown>)
             : null,
         ]}>
-        {/* Layer 1: Solid or Gradient Base Fabric */}
+        {/* Base Solid / Gradient Fabric */}
         <View
           pointerEvents="none"
           style={[
@@ -759,7 +968,7 @@ export default function CustomHoodieStudioScreen() {
           ]}
         />
 
-        {/* Layer 2: Fabric Pattern Overlay */}
+        {/* Fabric Pattern Overlay */}
         {pattern !== 'solid' ? (
           <View
             pointerEvents="none"
@@ -827,153 +1036,112 @@ export default function CustomHoodieStudioScreen() {
           </View>
         ) : null}
 
-        {/* Layer 3: Multiple User Photo Layers (Placed Anywhere!) */}
-        {imageLayers.map((img) => {
-          const isSelected = canvasMode === 'select' && img.id === selectedImageId;
-          if (img.maskStyle === 'all-over') {
+        {/* UNIFIED LAYER STACK — Rendered in EXACT bottom-to-top Z-Order! */}
+        {layers.map((layer) => {
+          if (!layer.visible) return null;
+
+          if (layer.kind === 'draw') {
+            const isTargetDraw = activeDrawLayer?.id === layer.id;
+            const list =
+              isTargetDraw && activeStroke ? [...layer.strokes, activeStroke] : layer.strokes;
+            return <React.Fragment key={layer.id}>{renderSvgStrokes(list)}</React.Fragment>;
+          }
+
+          if (layer.kind === 'image') {
+            const img = layer.data;
+            const isSelected = canvasMode === 'select' && layer.id === selectedLayerId;
+            if (img.maskStyle === 'all-over') {
+              return (
+                <Pressable
+                  key={layer.id}
+                  pointerEvents={canvasMode === 'draw' ? 'none' : 'auto'}
+                  onPress={() => {
+                    setSelectedLayerId(layer.id);
+                    setActiveTab('photos');
+                  }}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    opacity: img.opacity,
+                  }}>
+                  <Image source={{ uri: img.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                </Pressable>
+              );
+            }
+
+            const baseW =
+              img.maskStyle === 'vintage-poster'
+                ? 112
+                : img.maskStyle === 'brush-art'
+                  ? 128
+                  : 120;
+            const baseH = img.maskStyle === 'vintage-poster' ? 156 : baseW;
+            const w = Math.round(baseW * img.scale);
+            const h = Math.round(baseH * img.scale);
+
             return (
               <Pressable
-                key={img.id}
+                key={layer.id}
                 pointerEvents={canvasMode === 'draw' ? 'none' : 'auto'}
                 onPress={() => {
-                  setSelectedImageId(img.id);
-                  setSelectedObjectId(null);
+                  setSelectedLayerId(layer.id);
                   setActiveTab('photos');
                 }}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  opacity: img.opacity,
-                }}>
+                style={[
+                  {
+                    position: 'absolute',
+                    left: `${img.x}%`,
+                    top: `${img.y}%`,
+                    width: w,
+                    height: h,
+                    marginLeft: -w / 2,
+                    marginTop: -h / 2,
+                    transform: [{ rotate: `${img.rotation}deg` }],
+                    opacity: img.opacity,
+                    overflow: 'hidden',
+                    borderWidth: isSelected ? 2 : 0,
+                    borderColor: colors.gold,
+                  },
+                  process.env.EXPO_OS === 'web' && img.maskStyle !== 'raw'
+                    ? ({
+                        maskImage:
+                          img.maskStyle === 'brush-art'
+                            ? BRUSH_ART_MASK_SVG
+                            : img.maskStyle === 'vintage-poster'
+                              ? VINTAGE_POSTER_MASK_SVG
+                              : 'radial-gradient(ellipse 68% 68% at 50% 50%, black 52%, transparent 96%)',
+                        WebkitMaskImage:
+                          img.maskStyle === 'brush-art'
+                            ? BRUSH_ART_MASK_SVG
+                            : img.maskStyle === 'vintage-poster'
+                              ? VINTAGE_POSTER_MASK_SVG
+                              : 'radial-gradient(ellipse 68% 68% at 50% 50%, black 52%, transparent 96%)',
+                        maskSize: '100% 100%',
+                        WebkitMaskSize: '100% 100%',
+                      } as Record<string, unknown>)
+                    : { borderRadius: img.maskStyle === 'raw' ? 4 : 20 },
+                ]}>
                 <Image source={{ uri: img.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
               </Pressable>
             );
           }
 
-          const baseW =
-            img.maskStyle === 'vintage-poster'
-              ? 112
-              : img.maskStyle === 'brush-art'
-                ? 128
-                : 120;
-          const baseH = img.maskStyle === 'vintage-poster' ? 156 : baseW;
-          const w = Math.round(baseW * img.scale);
-          const h = Math.round(baseH * img.scale);
-
-          return (
-            <Pressable
-              key={img.id}
-              pointerEvents={canvasMode === 'draw' ? 'none' : 'auto'}
-              onPress={() => {
-                setSelectedImageId(img.id);
-                setSelectedObjectId(null);
-                setActiveTab('photos');
-              }}
-              style={[
-                {
-                  position: 'absolute',
-                  left: `${img.x}%`,
-                  top: `${img.y}%`,
-                  width: w,
-                  height: h,
-                  marginLeft: -w / 2,
-                  marginTop: -h / 2,
-                  transform: [{ rotate: `${img.rotation}deg` }],
-                  opacity: img.opacity,
-                  overflow: 'hidden',
-                  borderWidth: isSelected ? 2 : 0,
-                  borderColor: colors.gold,
-                },
-                process.env.EXPO_OS === 'web' && img.maskStyle !== 'raw'
-                  ? ({
-                      maskImage:
-                        img.maskStyle === 'brush-art'
-                          ? BRUSH_ART_MASK_SVG
-                          : img.maskStyle === 'vintage-poster'
-                            ? VINTAGE_POSTER_MASK_SVG
-                            : 'radial-gradient(ellipse 68% 68% at 50% 50%, black 52%, transparent 96%)',
-                      WebkitMaskImage:
-                        img.maskStyle === 'brush-art'
-                          ? BRUSH_ART_MASK_SVG
-                          : img.maskStyle === 'vintage-poster'
-                            ? VINTAGE_POSTER_MASK_SVG
-                            : 'radial-gradient(ellipse 68% 68% at 50% 50%, black 52%, transparent 96%)',
-                      maskSize: '100% 100%',
-                      WebkitMaskSize: '100% 100%',
-                    } as Record<string, unknown>)
-                  : { borderRadius: img.maskStyle === 'raw' ? 4 : 20 },
-              ]}>
-              <Image source={{ uri: img.uri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
-            </Pressable>
-          );
-        })}
-
-        {/* Layer 4: Live Freehand Drawing SVG Canvas */}
-        {process.env.EXPO_OS === 'web' && allStrokes.length > 0 ? (
-          <View
-            pointerEvents="none"
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
-            {React.createElement(
-              'svg',
-              {
-                viewBox: '0 0 100 100',
-                preserveAspectRatio: 'none',
-                style: { width: '100%', height: '100%', display: 'block' },
-              },
-              allStrokes.map((stk) => {
-                const d = pointsToSvgPath(stk.points);
-                const filterStyle =
-                  stk.style === 'airbrush'
-                    ? `drop-shadow(0 0 ${stk.width * 0.9}px ${stk.color})`
-                    : stk.style === 'neon'
-                      ? `drop-shadow(0 0 ${stk.width * 1.4}px ${stk.color})`
-                      : undefined;
-                return React.createElement(
-                  'g',
-                  { key: stk.id, style: filterStyle ? { filter: filterStyle } : undefined },
-                  React.createElement('path', {
-                    d,
-                    fill: 'none',
-                    stroke: stk.color,
-                    strokeWidth: stk.width,
-                    strokeOpacity: stk.opacity,
-                    strokeLinecap: 'round',
-                    strokeLinejoin: 'round',
-                  }),
-                  stk.style === 'neon'
-                    ? React.createElement('path', {
-                        d,
-                        fill: 'none',
-                        stroke: '#FFFFFF',
-                        strokeWidth: Math.max(0.4, stk.width * 0.36),
-                        strokeOpacity: stk.opacity,
-                        strokeLinecap: 'round',
-                        strokeLinejoin: 'round',
-                      })
-                    : null
-                );
-              })
-            )}
-          </View>
-        ) : null}
-
-        {/* Layer 5: Typography & Symbol Layers (All 8 Fonts!) */}
-        {objects.map((obj) => {
-          const isSelected = canvasMode === 'select' && obj.id === selectedObjectId;
+          // Text / Symbol layer
+          const obj = layer.data;
+          const isSelected = canvasMode === 'select' && layer.id === selectedLayerId;
           const fontDef = getFontDef(obj.fontId);
           const displayText =
             fontDef.uppercase && obj.kind === 'text' ? obj.content.toUpperCase() : obj.content;
 
           return (
             <Pressable
-              key={obj.id}
+              key={layer.id}
               pointerEvents={canvasMode === 'draw' ? 'none' : 'auto'}
               onPress={() => {
-                setSelectedObjectId(obj.id);
-                setSelectedImageId(null);
+                setSelectedLayerId(layer.id);
                 setActiveTab('text');
               }}
               style={{
@@ -1026,7 +1194,10 @@ export default function CustomHoodieStudioScreen() {
           );
         })}
 
-        {/* Layer 6: Inverted Hoodie Silhouette Cutout (Clips everything cleanly to the garment!) */}
+        {/* If user has no draw layer yet and is actively drawing, preview activeStroke on top */}
+        {!activeDrawLayer && activeStroke ? renderSvgStrokes([activeStroke]) : null}
+
+        {/* Inverted Hoodie Silhouette Cutout (Clips everything cleanly to the garment!) */}
         <View pointerEvents="none" style={{ position: 'absolute', width: '96%', height: '96%' }}>
           <Image
             source={
@@ -1039,7 +1210,7 @@ export default function CustomHoodieStudioScreen() {
           />
         </View>
 
-        {/* Layer 7: Realistic Cotton Folds, Seams & Shadows ON TOP */}
+        {/* Realistic Cotton Folds, Seams & Shadows ON TOP */}
         <View pointerEvents="none" style={{ position: 'absolute', width: '96%', height: '96%' }}>
           <Image
             source={
@@ -1066,34 +1237,34 @@ export default function CustomHoodieStudioScreen() {
           }}>
           <Text style={[typography.micro, { color: '#FAF7F2' }]}>
             {canvasMode === 'draw'
-              ? '✏️ DRAWING ON HOODIE'
-              : `${position.toUpperCase()} · ${selectedSize} · ${imageLayers.length} IMG · ${objects.length} TXT`}
+              ? `✏️ ${activeDrawLayer?.name || 'DRAWING'}`
+              : `${position.toUpperCase()} · ${selectedSize} · ${layers.length} LAYERS`}
           </Text>
         </View>
       </View>
 
       <Text style={[typography.micro, { color: colors.textSecondary, textAlign: 'center' }]}>
         {canvasMode === 'draw'
-          ? 'Drag mouse / finger directly on the hoodie to paint freely'
-          : 'Tap any photo or text layer to select, then drag it anywhere on the hoodie'}
+          ? 'Drawing strictly on the hoodie silhouette — switch layers in 📚 Layers to paint above or below photos/text'
+          : 'Tap any layer to select, drag it on the hoodie, or reorder z-index in 📚 Layers'}
       </Text>
     </View>
   );
 
-  // Render the 5-Tab Tool Dock
+  // 6-Tab Studio Tool Dock
   const toolsColumn = (
     <View style={{ flex: 1, gap: spacing.md }}>
-      {/* 5-Tab Studio Switcher */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 6 }}>
         {(
           [
+            { id: 'layers', label: `📚 Layers (${layers.length})` },
             { id: 'fabric', label: '🎨 Fabric' },
-            { id: 'draw', label: `✏️ Draw${strokes.length ? ` (${strokes.length})` : ''}` },
-            { id: 'text', label: `Aa Fonts${objects.length ? ` (${objects.length})` : ''}` },
-            { id: 'photos', label: `🖼 Photos${imageLayers.length ? ` (${imageLayers.length})` : ''}` },
+            { id: 'draw', label: `✏️ Draw${totalStrokesCount ? ` (${totalStrokesCount})` : ''}` },
+            { id: 'text', label: `Aa Fonts${textCount ? ` (${textCount})` : ''}` },
+            { id: 'photos', label: `🖼 Photos${imageCount ? ` (${imageCount})` : ''}` },
             { id: 'publish', label: '🚀 Publish / Buy' },
           ] as Array<{ id: StudioTab; label: string }>
         ).map((tab) => {
@@ -1107,7 +1278,7 @@ export default function CustomHoodieStudioScreen() {
                 else if (canvasMode === 'draw') setCanvasMode('select');
               }}
               style={{
-                paddingHorizontal: 14,
+                paddingHorizontal: 13,
                 paddingVertical: 9,
                 borderRadius: radius.pill,
                 backgroundColor: active ? colors.accent : colors.surface,
@@ -1125,6 +1296,245 @@ export default function CustomHoodieStudioScreen() {
           );
         })}
       </ScrollView>
+
+      {/* TAB 0: UNIFIED LAYERS MANAGER (Create, Reorder ↑/↓, Show/Hide, Duplicate, Delete) */}
+      {activeTab === 'layers' ? (
+        <View style={cardStyle}>
+          <Text style={[typography.cardTitle, { color: colors.text }]}>
+            📚 Layers Stack (Top = Front)
+          </Text>
+          <Text style={[typography.caption, { color: colors.textSecondary }]}>
+            Create new drawing, text, or photo layers and move them ↑ Up / ↓ Down to place anything
+            above or behind other layers.
+          </Text>
+
+          {/* Create New Layer Buttons */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            <Pressable
+              onPress={createDrawLayer}
+              style={{
+                flex: 1,
+                minWidth: 110,
+                paddingVertical: 9,
+                paddingHorizontal: 10,
+                borderRadius: radius.md,
+                backgroundColor: colors.warningTint,
+                borderWidth: 1,
+                borderColor: colors.gold,
+                alignItems: 'center',
+              }}>
+              <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                + Brush Layer
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                addTextLayer();
+                setActiveTab('text');
+              }}
+              style={{
+                flex: 1,
+                minWidth: 110,
+                paddingVertical: 9,
+                paddingHorizontal: 10,
+                borderRadius: radius.md,
+                backgroundColor: colors.accentTint,
+                borderWidth: 1,
+                borderColor: colors.accent,
+                alignItems: 'center',
+              }}>
+              <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                + Text Layer
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                handleUploadPhoto();
+                setActiveTab('photos');
+              }}
+              style={{
+                flex: 1,
+                minWidth: 110,
+                paddingVertical: 9,
+                paddingHorizontal: 10,
+                borderRadius: radius.md,
+                backgroundColor: colors.surfaceElevated,
+                borderWidth: 1,
+                borderColor: colors.borderStrong,
+                alignItems: 'center',
+              }}>
+              <Text style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
+                + Photo Layer
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Reorderable Layers List (Top-most rendered first like Photoshop/Figma) */}
+          {layers.length === 0 ? (
+            <Text style={[typography.caption, { color: colors.textMuted, textAlign: 'center', paddingVertical: 16 }]}>
+              No layers yet. Add a Brush, Text, or Photo layer above.
+            </Text>
+          ) : (
+            <View style={{ gap: 6 }}>
+              {[...layers].reverse().map((layer, revIdx) => {
+                const actualIdx = layers.length - 1 - revIdx;
+                const isTop = actualIdx === layers.length - 1;
+                const isBottom = actualIdx === 0;
+                const isSelected = layer.id === selectedLayerId;
+
+                const icon =
+                  layer.kind === 'draw' ? '✏️' : layer.kind === 'image' ? '🖼' : 'Aa';
+                const subtitle =
+                  layer.kind === 'draw'
+                    ? `${layer.strokes.length} stroke(s)`
+                    : layer.kind === 'image'
+                      ? `${layer.data.maskStyle} · ${Math.round(layer.data.scale * 100)}%`
+                      : getFontDef(layer.data.fontId).label;
+
+                return (
+                  <Pressable
+                    key={layer.id}
+                    onPress={() => {
+                      setSelectedLayerId(layer.id);
+                      if (layer.kind === 'draw') setCanvasMode('draw');
+                      else setCanvasMode('select');
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: 10,
+                      borderRadius: radius.md,
+                      backgroundColor: isSelected ? colors.accentTint : colors.surfaceElevated,
+                      borderWidth: 1,
+                      borderColor: isSelected ? colors.gold : colors.border,
+                      opacity: layer.visible ? 1 : 0.5,
+                    }}>
+                    {layer.kind === 'image' ? (
+                      <Image
+                        source={{ uri: layer.data.uri }}
+                        style={{ width: 32, height: 32, borderRadius: 6 }}
+                        contentFit="cover"
+                      />
+                    ) : (
+                      <View
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 6,
+                          backgroundColor: colors.surface,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}>
+                        <Text style={{ fontSize: 14, color: colors.text, fontWeight: '700' }}>
+                          {icon}
+                        </Text>
+                      </View>
+                    )}
+
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
+                        {layer.name}
+                      </Text>
+                      <Text style={[typography.micro, { color: colors.textSecondary }]}>
+                        {subtitle}
+                      </Text>
+                    </View>
+
+                    {/* Reorder ↑ / ↓ */}
+                    <View style={{ flexDirection: 'row', gap: 4 }}>
+                      <Pressable
+                        onPress={() => moveLayer(layer.id, 'up')}
+                        disabled={isTop}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          backgroundColor: colors.surface,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          opacity: isTop ? 0.3 : 1,
+                        }}>
+                        <Text style={{ color: colors.text, fontWeight: '700' }}>↑</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => moveLayer(layer.id, 'down')}
+                        disabled={isBottom}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          backgroundColor: colors.surface,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          opacity: isBottom ? 0.3 : 1,
+                        }}>
+                        <Text style={{ color: colors.text, fontWeight: '700' }}>↓</Text>
+                      </Pressable>
+
+                      {/* Visibility Toggle */}
+                      <Pressable
+                        onPress={() => toggleLayerVisibility(layer.id)}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          backgroundColor: colors.surface,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}>
+                        <Text style={{ fontSize: 12 }}>{layer.visible ? '👁' : '🚫'}</Text>
+                      </Pressable>
+
+                      {/* Duplicate */}
+                      <Pressable
+                        onPress={() => duplicateLayer(layer.id)}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          backgroundColor: colors.surface,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}>
+                        <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 12 }}>
+                          ⧉
+                        </Text>
+                      </Pressable>
+
+                      {/* Delete */}
+                      <Pressable
+                        onPress={() => deleteLayer(layer.id)}
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          backgroundColor: colors.dangerTint,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}>
+                        <Text style={{ color: colors.danger, fontWeight: '700', fontSize: 12 }}>
+                          ✕
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      ) : null}
 
       {/* TAB 1: FABRIC COLOR, GRADIENT & TEXTURE */}
       {activeTab === 'fabric' ? (
@@ -1247,7 +1657,6 @@ export default function CustomHoodieStudioScreen() {
             </View>
           ) : null}
 
-          {/* Spectrum Swatches */}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {SPECTRUM_PALETTE.map((hex) => (
               <Pressable
@@ -1265,7 +1674,6 @@ export default function CustomHoodieStudioScreen() {
             ))}
           </View>
 
-          {/* RGB Sliders + HEX */}
           <View style={{ gap: 4 }}>
             {(
               [
@@ -1324,7 +1732,6 @@ export default function CustomHoodieStudioScreen() {
             </View>
           </View>
 
-          {/* Fabric Textures */}
           <View style={{ gap: 6 }}>
             <Text style={[typography.micro, { color: colors.textSecondary }]}>FABRIC TEXTURE</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -1357,44 +1764,46 @@ export default function CustomHoodieStudioScreen() {
       {/* TAB 2: FREEHAND DRAWING STUDIO */}
       {activeTab === 'draw' ? (
         <View style={cardStyle}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
             <Text style={[typography.cardTitle, { color: colors.text }]}>
-              ✏️ Freehand Brush Studio
+              ✏️ {activeDrawLayer?.name || 'Brush Studio'}
             </Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <Pressable
-                onPress={() => setStrokes((prev) => prev.slice(0, -1))}
-                disabled={strokes.length === 0}
+                onPress={createDrawLayer}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: radius.pill,
+                  backgroundColor: colors.warningTint,
+                  borderWidth: 1,
+                  borderColor: colors.gold,
+                }}>
+                <Text style={[typography.micro, { color: colors.gold }]}>+ New Layer</Text>
+              </Pressable>
+              <Pressable
+                onPress={undoLastStroke}
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 5,
                   borderRadius: radius.pill,
                   backgroundColor: colors.surfaceElevated,
-                  opacity: strokes.length === 0 ? 0.4 : 1,
                 }}>
                 <Text style={[typography.micro, { color: colors.text }]}>↩ Undo</Text>
               </Pressable>
               <Pressable
-                onPress={() => setStrokes([])}
-                disabled={strokes.length === 0}
+                onPress={clearActiveDrawLayer}
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 5,
                   borderRadius: radius.pill,
                   backgroundColor: colors.dangerTint,
-                  opacity: strokes.length === 0 ? 0.4 : 1,
                 }}>
                 <Text style={[typography.micro, { color: colors.danger }]}>Clear</Text>
               </Pressable>
             </View>
           </View>
 
-          <Text style={[typography.caption, { color: colors.textSecondary }]}>
-            Draw directly on the hoodie with your mouse or finger — strokes stay cleanly inside the
-            hoodie silhouette under the realistic cotton folds.
-          </Text>
-
-          {/* Brush Style */}
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {(
               [
@@ -1429,7 +1838,6 @@ export default function CustomHoodieStudioScreen() {
             })}
           </View>
 
-          {/* Brush Colors */}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {BRUSH_COLORS.map((hex) => (
               <Pressable
@@ -1447,7 +1855,6 @@ export default function CustomHoodieStudioScreen() {
             ))}
           </View>
 
-          {/* Brush Size & Opacity */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Text style={[typography.micro, { color: colors.textSecondary, width: 64 }]}>
               Size: {brushWidth.toFixed(1)}
@@ -1531,7 +1938,6 @@ export default function CustomHoodieStudioScreen() {
             </Pressable>
           </View>
 
-          {/* 8 Font Style Picker Grid */}
           <Text style={[typography.micro, { color: colors.textSecondary }]}>CHOOSE FONT STYLE</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {HOODIE_FONTS.map((f) => {
@@ -1572,7 +1978,6 @@ export default function CustomHoodieStudioScreen() {
             })}
           </View>
 
-          {/* Text Color */}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             <Text style={[typography.micro, { color: colors.textSecondary }]}>COLOR:</Text>
             {BRUSH_COLORS.map((hex) => {
@@ -1597,7 +2002,6 @@ export default function CustomHoodieStudioScreen() {
             })}
           </View>
 
-          {/* Symbols */}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {SYMBOLS.map((sym) => (
               <Pressable
@@ -1616,8 +2020,7 @@ export default function CustomHoodieStudioScreen() {
             ))}
           </View>
 
-          {/* Selected Text Layer Inspector */}
-          {selectedObject ? (
+          {selectedObject && selectedLayer ? (
             <View
               style={{
                 backgroundColor: colors.surfaceElevated,
@@ -1632,24 +2035,10 @@ export default function CustomHoodieStudioScreen() {
                   SELECTED: &quot;{selectedObject.content}&quot;
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Pressable
-                    onPress={() => {
-                      const copy: HoodieObjectLayer = {
-                        ...selectedObject,
-                        id: `txt-${Date.now()}`,
-                        x: Math.min(95, selectedObject.x + 6),
-                        y: Math.min(95, selectedObject.y + 6),
-                      };
-                      setObjects((prev) => [...prev, copy]);
-                      setSelectedObjectId(copy.id);
-                    }}>
+                  <Pressable onPress={() => duplicateLayer(selectedLayer.id)}>
                     <Text style={[typography.micro, { color: colors.accent }]}>DUPLICATE</Text>
                   </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      setObjects((prev) => prev.filter((o) => o.id !== selectedObject.id));
-                      setSelectedObjectId(null);
-                    }}>
+                  <Pressable onPress={() => deleteLayer(selectedLayer.id)}>
                     <Text style={[typography.micro, { color: colors.danger }]}>DELETE</Text>
                   </Pressable>
                 </View>
@@ -1685,15 +2074,11 @@ export default function CustomHoodieStudioScreen() {
         </View>
       ) : null}
 
-      {/* TAB 4: MULTI-PHOTO UPLOAD & UNRESTRICTED PLACEMENT */}
+      {/* TAB 4: MULTI-PHOTO UPLOAD */}
       {activeTab === 'photos' ? (
         <View style={cardStyle}>
           <Text style={[typography.cardTitle, { color: colors.text }]}>
-            🖼 Add Your Photos Anywhere ({imageLayers.length})
-          </Text>
-          <Text style={[typography.caption, { color: colors.textSecondary }]}>
-            Upload multiple images from your device or paste any URL — drag them onto the chest,
-            sleeves, hood, or stretch Full All-Over.
+            🖼 Add Your Photos ({imageCount})
           </Text>
 
           <BelliButton title="+ Upload Photo from Device" onPress={handleUploadPhoto} />
@@ -1722,7 +2107,7 @@ export default function CustomHoodieStudioScreen() {
               onPress={() => {
                 const u = customUrlInput.trim();
                 if (!u) return;
-                addImageLayer(u, `URL #${imageLayers.length + 1}`);
+                addImageLayer(u, `URL ${imageCount + 1}`);
                 setCustomUrlInput('');
               }}
               style={{
@@ -1741,7 +2126,6 @@ export default function CustomHoodieStudioScreen() {
             </Pressable>
           </View>
 
-          {/* Starter Graphics */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
             {STARTER_PHOTOS.map((sp) => (
               <Pressable
@@ -1760,48 +2144,7 @@ export default function CustomHoodieStudioScreen() {
             ))}
           </ScrollView>
 
-          {/* Photo Layers List */}
-          {imageLayers.length > 0 ? (
-            <View style={{ gap: 6 }}>
-              <Text style={[typography.micro, { color: colors.textMuted }]}>ADDED PHOTO LAYERS</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                {imageLayers.map((img, idx) => {
-                  const active = img.id === selectedImageId;
-                  return (
-                    <Pressable
-                      key={img.id}
-                      onPress={() => {
-                        setSelectedImageId(img.id);
-                        setSelectedObjectId(null);
-                      }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 6,
-                        padding: 4,
-                        paddingRight: 10,
-                        borderRadius: radius.pill,
-                        backgroundColor: active ? colors.accentTint : colors.surfaceElevated,
-                        borderWidth: 1,
-                        borderColor: active ? colors.gold : colors.border,
-                      }}>
-                      <Image
-                        source={{ uri: img.uri }}
-                        style={{ width: 24, height: 24, borderRadius: 12 }}
-                        contentFit="cover"
-                      />
-                      <Text style={[typography.micro, { color: colors.text }]}>
-                        {img.label || `Photo ${idx + 1}`}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
-
-          {/* Selected Photo Layer Inspector */}
-          {selectedImage ? (
+          {selectedImage && selectedLayer ? (
             <View
               style={{
                 backgroundColor: colors.surfaceElevated,
@@ -1813,34 +2156,18 @@ export default function CustomHoodieStudioScreen() {
               }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Text style={[typography.micro, { color: colors.gold }]}>
-                  EDIT PHOTO: {selectedImage.label}
+                  EDIT PHOTO: {selectedLayer.name}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Pressable
-                    onPress={() => {
-                      const copy: HoodieImageLayer = {
-                        ...selectedImage,
-                        id: `img-${Date.now()}`,
-                        label: `${selectedImage.label} copy`,
-                        x: Math.min(92, selectedImage.x + 8),
-                        y: Math.min(92, selectedImage.y + 8),
-                      };
-                      setImageLayers((prev) => [...prev, copy]);
-                      setSelectedImageId(copy.id);
-                    }}>
+                  <Pressable onPress={() => duplicateLayer(selectedLayer.id)}>
                     <Text style={[typography.micro, { color: colors.accent }]}>DUPLICATE</Text>
                   </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      setImageLayers((prev) => prev.filter((i) => i.id !== selectedImage.id));
-                      setSelectedImageId(null);
-                    }}>
+                  <Pressable onPress={() => deleteLayer(selectedLayer.id)}>
                     <Text style={[typography.micro, { color: colors.danger }]}>DELETE</Text>
                   </Pressable>
                 </View>
               </View>
 
-              {/* Mask Style */}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {MASK_MODES.map((m) => (
                   <Pressable
@@ -2079,11 +2406,8 @@ export default function CustomHoodieStudioScreen() {
             </View>
             <Pressable
               onPress={() => {
-                setStrokes([]);
-                setImageLayers([]);
-                setObjects([]);
-                setSelectedImageId(null);
-                setSelectedObjectId(null);
+                setLayers([INITIAL_DRAW_LAYER]);
+                setSelectedLayerId(INITIAL_DRAW_LAYER.id);
                 setPattern('solid');
                 setColorMode('solid');
                 setCustomHex('#141418');
