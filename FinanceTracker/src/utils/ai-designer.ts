@@ -175,7 +175,10 @@ function pickCreativePosterLines(p: string): [string, string] {
   return generic[Math.floor(Math.random() * generic.length)];
 }
 
-export async function generateAiHoodieDesign(userPrompt: string): Promise<{
+export async function generateAiHoodieDesign(
+  userPrompt: string,
+  userApiKey?: string
+): Promise<{
   artworkUrl: string | null;
   printStyle: HoodiePrintStyle;
   position: 'front' | 'back';
@@ -187,7 +190,59 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
   pattern: HoodiePattern;
   objects: HoodieObjectLayer[];
   suggestedTitle: string;
+  provider?: string;
+  artDirectionNote?: string;
+  needsApiKey?: boolean;
 }> {
+  // 1. Try REAL Generative AI first (Gemini Image AI / OpenAI gpt-image-1 / FLUX.1-schnell)
+  // so the AI truly invents and draws a 100% original design from scratch!
+  let needsApiKey = false;
+  if (process.env.EXPO_OS === 'web') {
+    try {
+      const apiRes = await fetch('/api/ai/generate-hoodie', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: userPrompt, userApiKey }),
+      });
+      const apiData = (await apiRes.json().catch(() => ({}))) as {
+        artworkUrl?: string;
+        fabricHex?: string;
+        printStyle?: HoodiePrintStyle;
+        position?: 'front' | 'back';
+        suggestedTitle?: string;
+        provider?: string;
+        artDirectionNote?: string;
+        needsApiKey?: boolean;
+      };
+
+      if (apiRes.ok && apiData.artworkUrl) {
+        const fab = apiData.fabricHex || '#F4EFE2';
+        const isLight = fab.startsWith('#F') || fab.startsWith('#E') || fab.startsWith('#D');
+        return {
+          artworkUrl: apiData.artworkUrl,
+          printStyle: apiData.printStyle || 'brush-art',
+          position: apiData.position || 'front',
+          useGradient: false,
+          primaryHex: fab,
+          secondaryHex: fab,
+          contrastHex: isLight ? '#18181E' : '#FAF7F2',
+          gradientAngle: 135,
+          pattern: 'solid',
+          objects: [],
+          suggestedTitle: apiData.suggestedTitle || `Wavie AI: ${userPrompt.trim().slice(0, 28)}`,
+          provider: apiData.provider || 'Generative AI',
+          artDirectionNote: apiData.artDirectionNote,
+          needsApiKey: false,
+        };
+      }
+      if (apiData.needsApiKey) {
+        needsApiKey = true;
+      }
+    } catch {
+      // fall through to local fallback
+    }
+  }
+
   const english = await translateToEnglish(userPrompt);
   const p = `${userPrompt} ${english}`.toLowerCase();
 
@@ -386,5 +441,7 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     suggestedTitle: cleanTitle
       ? `${cleanTitle} — ${styleLabels[printStyle]}`
       : `Wavie ${styleLabels[printStyle]}`,
+    provider: 'Fallback Stock Preview',
+    needsApiKey,
   };
 }

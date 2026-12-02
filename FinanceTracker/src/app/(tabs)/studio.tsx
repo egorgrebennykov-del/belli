@@ -138,6 +138,17 @@ export default function CustomHoodieStudioScreen() {
   const [retailPrice, setRetailPrice] = useState<string>('35');
   const [royaltyPercent, setRoyaltyPercent] = useState<number>(15);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
+  const [showAiKeyInput, setShowAiKeyInput] = useState(false);
+  const [aiApiKey, setAiApiKey] = useState<string>(() => {
+    if (process.env.EXPO_OS === 'web' && typeof window !== 'undefined') {
+      return window.localStorage.getItem('wavie_ai_key') || '';
+    }
+    return '';
+  });
+  const [aiStatusNote, setAiStatusNote] = useState<{
+    isWarning?: boolean;
+    text: string;
+  } | null>(null);
 
   // Solid & Gradient hoodie colors
   const [colorMode, setColorMode] = useState<'solid' | 'gradient'>('solid');
@@ -429,11 +440,25 @@ export default function CustomHoodieStudioScreen() {
     }
     setAiLoading(true);
     try {
-      const data = await generateAiHoodieDesign(aiPrompt.trim());
+      const data = await generateAiHoodieDesign(aiPrompt.trim(), aiApiKey.trim() || undefined);
       setArtBase64(undefined);
       setArtUrl(data.artworkUrl);
       setPrintStyle(data.printStyle);
       setPosition(data.position);
+
+      if (data.needsApiKey) {
+        setAiStatusNote({
+          isWarning: true,
+          text: 'Real Generative AI key not set — showing fallback preview. Tap "⚙ AI Key" above and paste a free Gemini (AIza...) or HuggingFace (hf_...) key so AI invents & draws 100% original hoodie designs from scratch.',
+        });
+      } else if (data.provider && data.provider !== 'Fallback Stock Preview') {
+        setAiStatusNote({
+          isWarning: false,
+          text: `✦ ${data.provider}: ${data.artDirectionNote || 'Generated original hoodie artwork from scratch.'}`,
+        });
+      } else {
+        setAiStatusNote(null);
+      }
 
       // Keep crisp editorial cream/heather base for brush-art & vintage-poster (like studio streetwear!),
       // and sample artwork colors for minimal-emblem / all-over harmony.
@@ -1106,36 +1131,118 @@ export default function CustomHoodieStudioScreen() {
               <Text style={[typography.micro, { color: colors.gold }]}>
                 ✦ AI FULL-HOODIE DESIGNER
               </Text>
-              <Pressable
-                onPress={handleAiMatchToImage}
-                disabled={aiLoading}
-                style={{
-                  paddingHorizontal: spacing.sm + 4,
-                  paddingVertical: 5,
-                  borderRadius: radius.pill,
-                  backgroundColor: colors.accentTint,
-                  borderWidth: 1,
-                  borderColor: colors.accent,
-                }}>
-                <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
-                  {aiLoading ? 'Analyzing...' : '✦ Auto-Match to Image'}
-                </Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <Pressable
+                  onPress={() => setShowAiKeyInput((v) => !v)}
+                  style={{
+                    paddingHorizontal: spacing.sm + 2,
+                    paddingVertical: 5,
+                    borderRadius: radius.pill,
+                    backgroundColor: aiApiKey ? colors.warningTint : colors.surfaceElevated,
+                    borderWidth: 1,
+                    borderColor: aiApiKey ? colors.gold : colors.border,
+                  }}>
+                  <Text
+                    style={[
+                      typography.caption,
+                      { color: aiApiKey ? colors.gold : colors.textSecondary, fontWeight: '700' },
+                    ]}>
+                    {aiApiKey ? '⚙ AI Key ✓' : '⚙ AI Key'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleAiMatchToImage}
+                  disabled={aiLoading}
+                  style={{
+                    paddingHorizontal: spacing.sm + 4,
+                    paddingVertical: 5,
+                    borderRadius: radius.pill,
+                    backgroundColor: colors.accentTint,
+                    borderWidth: 1,
+                    borderColor: colors.accent,
+                  }}>
+                  <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                    {aiLoading ? 'Analyzing...' : '✦ Auto-Match to Image'}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
 
+            {showAiKeyInput ? (
+              <View
+                style={{
+                  backgroundColor: colors.surfaceElevated,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  padding: spacing.sm,
+                  gap: 6,
+                }}>
+                <Text style={[typography.micro, { color: colors.textSecondary }]}>
+                  PASTE GEMINI (AIza...), HUGGINGFACE FLUX (hf_...), OR OPENAI (sk-...) KEY
+                </Text>
+                <TextInput
+                  value={aiApiKey}
+                  onChangeText={(val) => {
+                    setAiApiKey(val);
+                    if (process.env.EXPO_OS === 'web' && typeof window !== 'undefined') {
+                      window.localStorage.setItem('wavie_ai_key', val.trim());
+                    }
+                  }}
+                  placeholder="AIza... / hf_... / sk-..."
+                  placeholderTextColor={colors.textMuted}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={{
+                    height: 38,
+                    borderRadius: radius.sm,
+                    backgroundColor: colors.surface,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    paddingHorizontal: 10,
+                    color: colors.text,
+                    fontSize: 13,
+                  }}
+                />
+                <Text style={[typography.micro, { color: colors.textMuted }]}>
+                  Free Gemini key: aistudio.google.com · Free FLUX key: huggingface.co/settings/tokens
+                </Text>
+              </View>
+            ) : null}
+
             <BelliInput
-              label="Prompt AI to redesign the ENTIRE hoodie (gradient, pattern, sleeves & print)"
-              placeholder="e.g. красный дракон, cyberpunk neon, ocean wave, sports car..."
+              label="Prompt AI to invent & draw a unique hoodie design"
+              placeholder="e.g. ocean wave sunset, cyberpunk samurai, floral vintage..."
               value={aiPrompt}
               onChangeText={setAiPrompt}
             />
 
             <BelliButton
-              title={aiLoading ? 'Designing Full Hoodie...' : '✦ Redesign Entire Hoodie with AI'}
+              title={aiLoading ? 'AI Inventing Hoodie Design...' : '✦ Generate Original Hoodie with AI'}
               variant="secondary"
               loading={aiLoading}
               onPress={handleAiPromptGenerate}
             />
+
+            {aiStatusNote ? (
+              <View
+                style={{
+                  padding: spacing.sm,
+                  borderRadius: radius.sm,
+                  backgroundColor: aiStatusNote.isWarning ? colors.warningTint : colors.accentTint,
+                  borderWidth: 1,
+                  borderColor: aiStatusNote.isWarning ? colors.gold : colors.accent,
+                }}>
+                <Text
+                  style={[
+                    typography.micro,
+                    { color: aiStatusNote.isWarning ? colors.gold : colors.accent },
+                  ]}>
+                  {aiStatusNote.text}
+                </Text>
+              </View>
+            ) : null}
 
             <View
               style={{
