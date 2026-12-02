@@ -200,8 +200,17 @@ export default function CustomHoodieStudioScreen() {
   const [draftFontId, setDraftFontId] = useState<HoodieFontId>('street-bold');
   const [draftTextColor, setDraftTextColor] = useState<string>('#FAF7F2');
 
-  // Direct drag state + strict hoodie silhouette alpha mask
-  const dragLayerIdRef = useRef<string | null>(null);
+  // Direct hand manipulation state (Move / Rotate / Resize) + strict hoodie silhouette alpha mask
+  const transformGestureRef = useRef<{
+    mode: 'move' | 'rotate' | 'resize';
+    layerId: string;
+    offsetX: number;
+    offsetY: number;
+    startAngle: number;
+    startRotation: number;
+    startDist: number;
+    startScaleOrSize: number;
+  } | null>(null);
   const canvasBoxRef = useRef<React.ComponentRef<typeof View>>(null);
   const hoodieMaskDataRef = useRef<Uint8ClampedArray | null>(null);
 
@@ -428,6 +437,19 @@ export default function CustomHoodieStudioScreen() {
     );
   };
 
+  // Convert raw clientX/clientY into 0..100 normalized canvas coordinates
+  const clientToNormalized = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    if (process.env.EXPO_OS !== 'web' || !canvasBoxRef.current) return null;
+    const el = canvasBoxRef.current as unknown as HTMLElement;
+    if (typeof el.getBoundingClientRect !== 'function') return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)),
+      y: Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100)),
+    };
+  };
+
   // Convert pointer event to 0..100 coordinates
   const getNormalizedPoint = (e: GestureResponderEvent): { x: number; y: number } | null => {
     const ne = e.nativeEvent as unknown as {
@@ -436,17 +458,9 @@ export default function CustomHoodieStudioScreen() {
       clientX?: number;
       clientY?: number;
     };
-    if (process.env.EXPO_OS === 'web' && canvasBoxRef.current && ne.clientX != null && ne.clientY != null) {
-      const el = canvasBoxRef.current as unknown as HTMLElement;
-      if (typeof el.getBoundingClientRect === 'function') {
-        const rect = el.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          return {
-            x: Math.max(0, Math.min(100, ((ne.clientX - rect.left) / rect.width) * 100)),
-            y: Math.max(0, Math.min(100, ((ne.clientY - rect.top) / rect.height) * 100)),
-          };
-        }
-      }
+    if (ne.clientX != null && ne.clientY != null) {
+      const pt = clientToNormalized(ne.clientX, ne.clientY);
+      if (pt) return pt;
     }
     if (ne.locationX != null && ne.locationY != null && canvasSize > 0) {
       return {
@@ -455,6 +469,92 @@ export default function CustomHoodieStudioScreen() {
       };
     }
     return null;
+  };
+
+  // Apply an active Move / Rotate / Resize gesture at normalized point (pt.x, pt.y)
+  const applyTransformAtPoint = (pt: { x: number; y: number }) => {
+    const g = transformGestureRef.current;
+    if (!g) return;
+
+    setLayers((prev) =>
+      prev.map((l) => {
+        if (l.id !== g.layerId || l.kind === 'draw') return l;
+        const cx = l.data.x;
+        const cy = l.data.y;
+
+        if (g.mode === 'move') {
+          const nextX = Math.max(0, Math.min(100, pt.x - g.offsetX));
+          const nextY = Math.max(0, Math.min(100, pt.y - g.offsetY));
+          if (!isPointInsideHoodie(nextX, nextY)) return l;
+          return {
+            ...l,
+            data: { ...l.data, x: Math.round(nextX), y: Math.round(nextY) },
+          } as StudioLayer;
+        }
+
+        if (g.mode === 'rotate') {
+          const curAngle = (Math.atan2(pt.y - cy, pt.x - cx) * 180) / Math.PI;
+          let nextRot = Math.round(g.startRotation + (curAngle - g.startAngle));
+          // Normalize into -180..180
+          while (nextRot > 180) nextRot -= 360;
+          while (nextRot < -180) nextRot += 360;
+          return {
+            ...l,
+            data: { ...l.data, rotation: nextRot },
+          } as StudioLayer;
+        }
+
+        if (g.mode === 'resize') {
+          const curDist = Math.max(4, Math.hypot(pt.x - cx, pt.y - cy));
+          const ratio = curDist / Math.max(4, g.startDist);
+          if (l.kind === 'image') {
+            const nextScale = Math.max(0.15, Math.min(2.4, Number((g.startScaleOrSize * ratio).toFixed(2))));
+            return { ...l, data: { ...l.data, scale: nextScale } };
+          }
+          const nextSize = Math.max(10, Math.min(72, Math.round(g.startScaleOrSize * ratio)));
+          return { ...l, data: { ...l.data, size: nextSize } };
+        }
+
+        return l;
+      })
+    );
+  };
+
+  // Start direct Move / Rotate / Resize from a canvas handle or layer body
+  const startLayerGesture = (
+    mode: 'move' | 'rotate' | 'resize',
+    layer: Extract<StudioLayer, { kind: 'image' | 'text' }>,
+    pt: { x: number; y: number }
+  ) => {
+    setSelectedLayerId(layer.id);
+    setCanvasMode('select');
+    const cx = layer.data.x;
+    const cy = layer.data.y;
+    transformGestureRef.current = {
+      mode,
+      layerId: layer.id,
+      offsetX: pt.x - cx,
+      offsetY: pt.y - cy,
+      startAngle: (Math.atan2(pt.y - cy, pt.x - cx) * 180) / Math.PI,
+      startRotation: layer.data.rotation,
+      startDist: Math.max(4, Math.hypot(pt.x - cx, pt.y - cy)),
+      startScaleOrSize: layer.kind === 'image' ? layer.data.scale : layer.data.size,
+    };
+
+    // On Web, track smoothly on window so rotating/resizing never drops even outside the handle!
+    if (process.env.EXPO_OS === 'web' && typeof window !== 'undefined') {
+      const onMove = (ev: PointerEvent) => {
+        const nextPt = clientToNormalized(ev.clientX, ev.clientY);
+        if (nextPt) applyTransformAtPoint(nextPt);
+      };
+      const onUp = () => {
+        transformGestureRef.current = null;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    }
   };
 
   // Canvas pointer handlers (STRICTLY ON HOODIE ONLY!)
@@ -480,21 +580,21 @@ export default function CustomHoodieStudioScreen() {
       return;
     }
 
-    if (selectedLayer && selectedLayer.visible) {
-      if (selectedLayer.kind === 'text') {
-        const dx = Math.abs(pt.x - selectedLayer.data.x);
-        const dy = Math.abs(pt.y - selectedLayer.data.y);
-        if (dx < 18 && dy < 12) {
-          dragLayerIdRef.current = selectedLayer.id;
-          return;
-        }
-      } else if (selectedLayer.kind === 'image' && selectedLayer.data.maskStyle !== 'all-over') {
-        const dx = Math.abs(pt.x - selectedLayer.data.x);
-        const dy = Math.abs(pt.y - selectedLayer.data.y);
-        if (dx < 24 * selectedLayer.data.scale && dy < 24 * selectedLayer.data.scale) {
-          dragLayerIdRef.current = selectedLayer.id;
-          return;
-        }
+    // If a handle already started a gesture, don't override it
+    if (transformGestureRef.current) return;
+
+    // Hit-test top-most movable layer directly under the user's hand (1-step select + drag!)
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const l = layers[i];
+      if (!l.visible || l.kind === 'draw') continue;
+      if (l.kind === 'image' && l.data.maskStyle === 'all-over') continue;
+
+      const hitW = l.kind === 'image' ? 20 * l.data.scale : Math.max(14, l.data.content.length * (l.data.size * 0.18));
+      const hitH = l.kind === 'image' ? 22 * l.data.scale : Math.max(9, l.data.size * 0.45);
+      if (Math.abs(pt.x - l.data.x) <= hitW && Math.abs(pt.y - l.data.y) <= hitH) {
+        setActiveTab(l.kind === 'image' ? 'photos' : 'text');
+        startLayerGesture('move', l, pt);
+        return;
       }
     }
   };
@@ -529,19 +629,8 @@ export default function CustomHoodieStudioScreen() {
       return;
     }
 
-    const dragId = dragLayerIdRef.current;
-    if (dragId) {
-      if (!isPointInsideHoodie(pt.x, pt.y)) return;
-      const rx = Math.round(pt.x);
-      const ry = Math.round(pt.y);
-      setLayers((prev) =>
-        prev.map((l) => {
-          if (l.id !== dragId) return l;
-          if (l.kind === 'text') return { ...l, data: { ...l.data, x: rx, y: ry } };
-          if (l.kind === 'image') return { ...l, data: { ...l.data, x: rx, y: ry } };
-          return l;
-        })
-      );
+    if (transformGestureRef.current) {
+      applyTransformAtPoint(pt);
     }
   };
 
@@ -553,7 +642,7 @@ export default function CustomHoodieStudioScreen() {
         return null;
       });
     }
-    dragLayerIdRef.current = null;
+    transformGestureRef.current = null;
   };
 
   // Add / Edit Photo Layer
@@ -1222,6 +1311,165 @@ export default function CustomHoodieStudioScreen() {
             contentFit="contain"
           />
         </View>
+
+        {/* FLOATING ON-CANVAS TRANSFORM GIZMO (Direct Hand Move, Rotate ↻, Resize ⤢, Delete ✕) */}
+        {canvasMode === 'select' &&
+        selectedLayer &&
+        selectedLayer.visible &&
+        selectedLayer.kind !== 'draw' &&
+        !(selectedLayer.kind === 'image' && selectedLayer.data.maskStyle === 'all-over')
+          ? (() => {
+              const cx = selectedLayer.data.x;
+              const cy = selectedLayer.data.y;
+              const rot = selectedLayer.data.rotation;
+              let boxW = 110;
+              let boxH = 44;
+              if (selectedLayer.kind === 'image') {
+                const baseW =
+                  selectedLayer.data.maskStyle === 'vintage-poster'
+                    ? 112
+                    : selectedLayer.data.maskStyle === 'brush-art'
+                      ? 128
+                      : 120;
+                const baseH =
+                  selectedLayer.data.maskStyle === 'vintage-poster' ? 156 : baseW;
+                boxW = Math.round(baseW * selectedLayer.data.scale);
+                boxH = Math.round(baseH * selectedLayer.data.scale);
+              } else {
+                const len = Math.max(3, selectedLayer.data.content.length);
+                boxW = Math.max(64, Math.min(240, Math.round(len * selectedLayer.data.size * 0.72 + 24)));
+                boxH = Math.max(34, Math.round(selectedLayer.data.size * 1.55 + 12));
+              }
+
+              return (
+                <View
+                  pointerEvents="box-none"
+                  style={{
+                    position: 'absolute',
+                    left: `${cx}%`,
+                    top: `${cy}%`,
+                    width: boxW,
+                    height: boxH,
+                    marginLeft: -boxW / 2,
+                    marginTop: -boxH / 2,
+                    transform: [{ rotate: `${rot}deg` }],
+                    borderWidth: 1.5,
+                    borderColor: colors.gold,
+                    borderStyle: 'dashed',
+                    borderRadius: 6,
+                  }}>
+                  {/* Center Drag Area */}
+                  <View
+                    onStartShouldSetResponder={() => true}
+                    onResponderGrant={(e) => {
+                      const pt = getNormalizedPoint(e);
+                      if (pt) startLayerGesture('move', selectedLayer, pt);
+                    }}
+                    onResponderMove={handleCanvasMove}
+                    onResponderRelease={handleCanvasRelease}
+                    style={[
+                      { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+                      process.env.EXPO_OS === 'web'
+                        ? ({ cursor: 'move' } as Record<string, unknown>)
+                        : null,
+                    ]}
+                  />
+
+                  {/* Top-Center Rotate Stem + ↻ Handle */}
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      top: -22,
+                      left: '50%',
+                      marginLeft: -1,
+                      width: 2,
+                      height: 22,
+                      backgroundColor: colors.gold,
+                    }}
+                  />
+                  <View
+                    onStartShouldSetResponder={() => true}
+                    onResponderGrant={(e) => {
+                      const pt = getNormalizedPoint(e);
+                      if (pt) startLayerGesture('rotate', selectedLayer, pt);
+                    }}
+                    onResponderMove={handleCanvasMove}
+                    onResponderRelease={handleCanvasRelease}
+                    style={[
+                      {
+                        position: 'absolute',
+                        top: -36,
+                        left: '50%',
+                        marginLeft: -14,
+                        width: 28,
+                        height: 28,
+                        borderRadius: 14,
+                        backgroundColor: colors.gold,
+                        borderWidth: 2,
+                        borderColor: '#141418',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      },
+                      process.env.EXPO_OS === 'web'
+                        ? ({ cursor: 'grab' } as Record<string, unknown>)
+                        : null,
+                    ]}>
+                    <Text style={{ color: '#141418', fontSize: 14, fontWeight: '900' }}>↻</Text>
+                  </View>
+
+                  {/* Bottom-Right ⤢ Resize Handle */}
+                  <View
+                    onStartShouldSetResponder={() => true}
+                    onResponderGrant={(e) => {
+                      const pt = getNormalizedPoint(e);
+                      if (pt) startLayerGesture('resize', selectedLayer, pt);
+                    }}
+                    onResponderMove={handleCanvasMove}
+                    onResponderRelease={handleCanvasRelease}
+                    style={[
+                      {
+                        position: 'absolute',
+                        bottom: -13,
+                        right: -13,
+                        width: 26,
+                        height: 26,
+                        borderRadius: 13,
+                        backgroundColor: colors.accent,
+                        borderWidth: 2,
+                        borderColor: '#FAF7F2',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      },
+                      process.env.EXPO_OS === 'web'
+                        ? ({ cursor: 'nwse-resize' } as Record<string, unknown>)
+                        : null,
+                    ]}>
+                    <Text style={{ color: '#FAF7F2', fontSize: 13, fontWeight: '900' }}>⤢</Text>
+                  </View>
+
+                  {/* Top-Right ✕ Quick Delete Handle */}
+                  <Pressable
+                    onPress={() => deleteLayer(selectedLayer.id)}
+                    style={{
+                      position: 'absolute',
+                      top: -12,
+                      right: -12,
+                      width: 24,
+                      height: 24,
+                      borderRadius: 12,
+                      backgroundColor: colors.danger,
+                      borderWidth: 2,
+                      borderColor: '#FAF7F2',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>✕</Text>
+                  </Pressable>
+                </View>
+              );
+            })()
+          : null}
 
         {/* Mode Hint Pill */}
         <View
