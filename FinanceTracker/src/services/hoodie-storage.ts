@@ -1,6 +1,9 @@
 import { BoutiqueProduct } from '@/services/nhost';
 import { HoodieObjectLayer } from '@/utils/ai-designer';
 
+const API_BASE =
+  process.env.EXPO_PUBLIC_WAVIE_API_URL || 'http://localhost:8082';
+
 export interface SaveCustomHoodiePayload {
   title: string;
   brand?: string;
@@ -37,7 +40,7 @@ export interface SaveCustomHoodiePayload {
 export async function saveHoodieToProjectStorage(
   payload: SaveCustomHoodiePayload
 ): Promise<{ product: BoutiqueProduct; storageFolder: string }> {
-  const res = await fetch('/api/storage/hoodies', {
+  const res = await fetch(`${API_BASE}/api/storage/hoodies`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -51,7 +54,7 @@ export async function saveHoodieToProjectStorage(
 
 export async function fetchStoredHoodies(): Promise<BoutiqueProduct[]> {
   try {
-    const res = await fetch('/api/storage/hoodies', { cache: 'no-store' });
+    const res = await fetch(`${API_BASE}/api/storage/hoodies`, { cache: 'no-store' });
     if (!res.ok) return [];
     const data = (await res.json()) as { products?: BoutiqueProduct[] };
     return data.products ?? [];
@@ -62,7 +65,7 @@ export async function fetchStoredHoodies(): Promise<BoutiqueProduct[]> {
 
 export async function fetchStoredHoodieById(id: string): Promise<BoutiqueProduct | null> {
   try {
-    const res = await fetch(`/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
+    const res = await fetch(`${API_BASE}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
       cache: 'no-store',
     });
     if (!res.ok) return null;
@@ -74,7 +77,7 @@ export async function fetchStoredHoodieById(id: string): Promise<BoutiqueProduct
 }
 
 export async function deleteStoredHoodie(id: string): Promise<void> {
-  const res = await fetch(`/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
+  const res = await fetch(`${API_BASE}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
   if (!res.ok) {

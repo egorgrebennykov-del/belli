@@ -43,7 +43,7 @@
     "reset-project": "node ./scripts/reset-project.js",
     "android": "node --use-system-ca ./node_modules/expo/bin/cli start --android --clear",
     "ios": "node --use-system-ca ./node_modules/expo/bin/cli start --ios --clear",
-    "web": "node --use-system-ca ./node_modules/expo/bin/cli start --web --clear",
+    "web": "node ./scripts/start-web.mjs",
     "lint": "expo lint"
   },
   "private": true
