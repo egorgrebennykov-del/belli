@@ -1,5 +1,6 @@
 import { UserRole } from '@/services/nhost';
 import { CouponAction, normalizeCoupon, PromoCoupon } from '@/utils/coupons';
+import { PricingInput } from '@/utils/pricing';
 import { UserStatus } from '@/utils/roles';
 
 export interface PanelUser {
@@ -48,6 +49,7 @@ export interface PrivilegedDashboardData {
   users: PanelUser[];
   orders: PanelOrder[];
   coupons: PanelCoupon[];
+  pricing?: PricingInput;
 }
 
 export interface CreateCouponPayload {
@@ -195,4 +197,15 @@ export async function deletePromoCoupon(id: string): Promise<PanelCoupon[]> {
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || 'Could not delete coupon');
   return (data.coupons as PanelCoupon[]).map((c) => normalizeCoupon(c));
+}
+
+export async function savePricingConfig(pricing: PricingInput): Promise<PricingInput> {
+  const res = await fetch('/api/privileged/panel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resource: 'pricing', action: 'save', pricing }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error || 'Could not save pricing config');
+  return data.pricing as PricingInput;
 }

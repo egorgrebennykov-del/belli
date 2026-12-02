@@ -1,4 +1,5 @@
 import { CouponAction, normalizeCoupon, PromoCoupon } from '@/utils/coupons';
+import { PricingInput, VERIFICATION_EXAMPLE_INPUT } from '@/utils/pricing';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const fs = require('node:fs');
@@ -9,6 +10,7 @@ const DATA_DIR = path.resolve(process.cwd(), 'public', 'storage', 'admin');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const COUPONS_FILE = path.join(DATA_DIR, 'coupons.json');
+const PRICING_FILE = path.join(DATA_DIR, 'pricing.json');
 
 function ensureDir() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -198,12 +200,14 @@ export async function GET(request: Request) {
     const users = readJson(USERS_FILE, DEFAULT_USERS);
     const orders = readJson(ORDERS_FILE, []);
     const coupons = readNormalizedCoupons();
+    const pricing = readJson<PricingInput>(PRICING_FILE, VERIFICATION_EXAMPLE_INPUT);
 
     if (resource === 'users') return Response.json({ users });
     if (resource === 'orders') return Response.json({ orders });
     if (resource === 'coupons') return Response.json({ coupons });
+    if (resource === 'pricing') return Response.json({ pricing });
 
-    return Response.json({ users, orders, coupons });
+    return Response.json({ users, orders, coupons, pricing });
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : 'Privileged GET error' },
@@ -394,6 +398,15 @@ export async function POST(request: Request) {
       const nextCoupons = [newCoupon, ...coupons];
       writeJson(COUPONS_FILE, nextCoupons);
       return Response.json({ coupon: newCoupon, coupons: nextCoupons }, { status: 201 });
+    }
+
+    if (resource === 'pricing') {
+      const nextPricing: PricingInput = {
+        ...VERIFICATION_EXAMPLE_INPUT,
+        ...(body.pricing || {}),
+      };
+      writeJson(PRICING_FILE, nextPricing);
+      return Response.json({ pricing: nextPricing });
     }
 
     return Response.json({ error: 'Unknown resource' }, { status: 400 });

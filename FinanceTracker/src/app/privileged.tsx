@@ -14,6 +14,7 @@ import { Link, Stack, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliButton, BelliInput, BelliStateView } from '@/components/belli-ui';
+import { PricingCalculator } from '@/components/pricing-calculator';
 import { useAuth } from '@/context/auth-context';
 import { deleteStoredHoodie } from '@/services/hoodie-storage';
 import { fetchNhostProducts, UserRole } from '@/services/nhost';
@@ -25,6 +26,7 @@ import {
   fetchPrivilegedDashboard,
   OrderStatus,
   PanelUser,
+  savePricingConfig,
   togglePromoCoupon,
   updateOrderStatusByAdmin,
   updateUserStatusAndRoles,
@@ -37,8 +39,9 @@ import {
   formatCouponSummary,
   generateCouponCode,
 } from '@/utils/coupons';
+import { PricingInput } from '@/utils/pricing';
 
-type PanelTab = 'users' | 'privileged' | 'products' | 'orders' | 'coupons';
+type PanelTab = 'users' | 'privileged' | 'products' | 'orders' | 'coupons' | 'pricing';
 
 const ORDER_STATUSES: OrderStatus[] = [
   'Pending',
@@ -229,6 +232,13 @@ export default function PrivilegedPanelScreen() {
     },
   });
 
+  const savePricingMut = useMutation({
+    mutationFn: (cfg: PricingInput) => savePricingConfig(cfg),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['privileged-dashboard'] });
+    },
+  });
+
   const users = dashboard?.users ?? [];
   const orders = dashboard?.orders ?? [];
   const coupons = dashboard?.coupons ?? [];
@@ -268,12 +278,13 @@ export default function PrivilegedPanelScreen() {
     updateUserMut.mutate({ id: target.id, status: 'privileged', roles: nextRoles });
   };
 
-  const tabs: Array<{ key: PanelTab; label: string; count: number }> = [
+  const tabs: Array<{ key: PanelTab; label: string; count?: number }> = [
     { key: 'users', label: 'Users', count: users.length },
     { key: 'privileged', label: 'Privileged', count: privilegedUsers.length },
     { key: 'products', label: 'Products', count: products.length },
     { key: 'orders', label: 'Orders', count: orders.length },
     { key: 'coupons', label: 'Coupons', count: coupons.length },
+    { key: 'pricing', label: 'Pricing €' },
   ];
 
   return (
@@ -330,21 +341,23 @@ export default function PrivilegedPanelScreen() {
                     ]}>
                     {tab.label}
                   </Text>
-                  <View
-                    style={{
-                      paddingHorizontal: 6,
-                      paddingVertical: 1,
-                      borderRadius: radius.pill,
-                      backgroundColor: active ? 'rgba(255,255,255,0.22)' : colors.surface,
-                    }}>
-                    <Text
-                      style={[
-                        typography.micro,
-                        { color: active ? colors.onAccent : colors.textMuted },
-                      ]}>
-                      {tab.count}
-                    </Text>
-                  </View>
+                  {tab.count !== undefined ? (
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 1,
+                        borderRadius: radius.pill,
+                        backgroundColor: active ? 'rgba(255,255,255,0.22)' : colors.surface,
+                      }}>
+                      <Text
+                        style={[
+                          typography.micro,
+                          { color: active ? colors.onAccent : colors.textMuted },
+                        ]}>
+                        {tab.count}
+                      </Text>
+                    </View>
+                  ) : null}
                 </Pressable>
               );
             })}
@@ -1325,6 +1338,15 @@ export default function PrivilegedPanelScreen() {
                   );
                 })}
               </>
+            ) : null}
+
+            {/* TAB 6: PRICING SYSTEM (EUR) */}
+            {activeTab === 'pricing' ? (
+              <PricingCalculator
+                initialConfig={dashboard?.pricing}
+                saving={savePricingMut.isPending}
+                onSave={(cfg) => savePricingMut.mutate(cfg)}
+              />
             ) : null}
           </ScrollView>
         )}
