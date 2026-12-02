@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { Link, Stack } from 'expo-router';
+import { Link, Stack, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliButton, BelliInput, BelliStateView } from '@/components/belli-ui';
@@ -44,6 +44,7 @@ const PRIVILEGED_ROLES: UserRole[] = ['VIP', 'Admin', 'Developer'];
 
 export default function PrivilegedPanelScreen() {
   const colors = useBelliColors();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { user, accessToken, isPrivileged } = useAuth();
 
@@ -572,9 +573,10 @@ export default function PrivilegedPanelScreen() {
             {/* TAB 3: PRODUCTS */}
             {activeTab === 'products' ? (
               <>
-                <Link href="/product/manage" asChild>
-                  <BelliButton title="+ Publish New Hoodie" onPress={() => {}} />
-                </Link>
+                <BelliButton
+                  title="+ Publish New Hoodie"
+                  onPress={() => router.push('/product/manage')}
+                />
                 {products.map((item) => (
                   <View
                     key={item.id}

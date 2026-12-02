@@ -3,7 +3,7 @@ import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import { Link, Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { BelliButton, BelliStateView } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
@@ -271,19 +271,17 @@ export default function ProductDetailsScreen() {
 
           {isAuthenticated ? (
             <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <Link
-                href={{
-                  pathname: '/product/edit/[id]',
-                  params: { id: product.id },
-                }}
-                asChild>
-                <BelliButton
-                  title="Edit Piece"
-                  variant="secondary"
-                  onPress={() => {}}
-                  style={{ flex: 1 }}
-                />
-              </Link>
+              <BelliButton
+                title="Edit Piece"
+                variant="secondary"
+                onPress={() =>
+                  router.push({
+                    pathname: '/product/edit/[id]',
+                    params: { id: product.id },
+                  })
+                }
+                style={{ flex: 1 }}
+              />
               <BelliButton
                 title="Delete"
                 variant="danger"

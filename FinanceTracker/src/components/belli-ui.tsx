@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  PressableProps,
   Text,
   TextInput,
   TextInputProps,
@@ -19,9 +20,10 @@ export function BelliButton({
   loading = false,
   disabled = false,
   style,
-}: {
+  ...rest
+}: Omit<PressableProps, 'style' | 'onPress'> & {
   title: string;
-  onPress: () => void;
+  onPress?: PressableProps['onPress'];
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   loading?: boolean;
   disabled?: boolean;
@@ -55,11 +57,12 @@ export function BelliButton({
 
   return (
     <Pressable
-      onPress={() => {
+      {...rest}
+      onPress={(e) => {
         if (process.env.EXPO_OS === 'ios') {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
         }
-        onPress();
+        onPress?.(e);
       }}
       disabled={isDisabled}
       style={({ pressed }) => [
@@ -78,6 +81,9 @@ export function BelliButton({
           flexDirection: 'row',
           gap: spacing.sm,
         },
+        process.env.EXPO_OS === 'web'
+          ? ({ cursor: isDisabled ? 'not-allowed' : 'pointer' } as unknown as ViewStyle)
+          : null,
         style,
       ]}>
       {loading && <ActivityIndicator size="small" color={textColor} />}

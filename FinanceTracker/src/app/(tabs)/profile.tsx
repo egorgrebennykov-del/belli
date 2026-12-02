@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliButton } from '@/components/belli-ui';
@@ -26,6 +26,7 @@ function getRoleBadgeColor(role: UserRole, colors: ReturnType<typeof useBelliCol
 
 export default function ProfileScreen() {
   const colors = useBelliColors();
+  const router = useRouter();
   const {
     user,
     isAuthenticated,
@@ -78,12 +79,12 @@ export default function ProfileScreen() {
           </View>
 
           <View style={{ gap: spacing.sm }}>
-            <Link href="/(auth)/login" asChild>
-              <BelliButton title="Sign In" onPress={() => {}} />
-            </Link>
-            <Link href="/(auth)/register" asChild>
-              <BelliButton title="Create Account" variant="secondary" onPress={() => {}} />
-            </Link>
+            <BelliButton title="Sign In" onPress={() => router.push('/(auth)/login')} />
+            <BelliButton
+              title="Create Account"
+              variant="secondary"
+              onPress={() => router.push('/(auth)/register')}
+            />
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -252,9 +253,10 @@ export default function ProfileScreen() {
         </View>
 
         {isPrivileged ? (
-          <Link href="/privileged/index" asChild>
-            <BelliButton title="✦ Open Privileged Panel (Admin / VIP)" onPress={() => {}} />
-          </Link>
+          <BelliButton
+            title="✦ Open Privileged Panel (Admin / VIP)"
+            onPress={() => router.push('/privileged/index')}
+          />
         ) : null}
 
         <View
