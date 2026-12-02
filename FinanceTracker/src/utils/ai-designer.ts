@@ -1,16 +1,149 @@
 export type HoodiePattern = 'solid' | 'aurora' | 'grid' | 'speckle' | 'acid';
 export type HoodiePrintStyle = 'all-over' | 'brush-art' | 'vintage-poster' | 'minimal-emblem' | 'raw';
 
+export type HoodieFontId =
+  | 'street-bold'
+  | 'modern-sans'
+  | 'script-italic'
+  | 'classic-serif'
+  | 'cyber-mono'
+  | 'luxury-wide'
+  | 'hollow-outline'
+  | 'neon-glow';
+
+export interface HoodieFontDef {
+  id: HoodieFontId;
+  label: string;
+  sample: string;
+  fontFamily: string;
+  fontWeight: '400' | '600' | '700' | '800' | '900';
+  fontStyle: 'normal' | 'italic';
+  letterSpacing: number;
+  uppercase?: boolean;
+  outline?: boolean;
+  neon?: boolean;
+}
+
+export const HOODIE_FONTS: HoodieFontDef[] = [
+  {
+    id: 'street-bold',
+    label: 'Street Bold',
+    sample: 'STREET',
+    fontFamily: 'Impact, "Arial Black", sans-serif',
+    fontWeight: '900',
+    fontStyle: 'normal',
+    letterSpacing: 2,
+    uppercase: true,
+  },
+  {
+    id: 'modern-sans',
+    label: 'Modern Sans',
+    sample: 'Minimal',
+    fontFamily: 'system-ui, -apple-system, sans-serif',
+    fontWeight: '700',
+    fontStyle: 'normal',
+    letterSpacing: 0.5,
+  },
+  {
+    id: 'script-italic',
+    label: 'Script Italic',
+    sample: 'Sea see you',
+    fontFamily: 'Georgia, "Times New Roman", serif',
+    fontWeight: '700',
+    fontStyle: 'italic',
+    letterSpacing: 0.6,
+  },
+  {
+    id: 'classic-serif',
+    label: 'Classic Serif',
+    sample: 'ATELIER',
+    fontFamily: '"Times New Roman", Georgia, serif',
+    fontWeight: '700',
+    fontStyle: 'normal',
+    letterSpacing: 1.4,
+  },
+  {
+    id: 'cyber-mono',
+    label: 'Cyber Mono',
+    sample: '01//CODE',
+    fontFamily: '"Courier New", monospace',
+    fontWeight: '700',
+    fontStyle: 'normal',
+    letterSpacing: 1.8,
+  },
+  {
+    id: 'luxury-wide',
+    label: 'Luxury Wide',
+    sample: 'W A V I E',
+    fontFamily: 'Palatino, Georgia, serif',
+    fontWeight: '600',
+    fontStyle: 'normal',
+    letterSpacing: 5,
+    uppercase: true,
+  },
+  {
+    id: 'hollow-outline',
+    label: 'Hollow Outline',
+    sample: 'OUTLINE',
+    fontFamily: 'Impact, "Arial Black", sans-serif',
+    fontWeight: '900',
+    fontStyle: 'normal',
+    letterSpacing: 2.5,
+    uppercase: true,
+    outline: true,
+  },
+  {
+    id: 'neon-glow',
+    label: 'Neon Glow',
+    sample: 'NEON',
+    fontFamily: 'system-ui, sans-serif',
+    fontWeight: '900',
+    fontStyle: 'italic',
+    letterSpacing: 2,
+    uppercase: true,
+    neon: true,
+  },
+];
+
+export function getFontDef(fontId?: HoodieFontId): HoodieFontDef {
+  return HOODIE_FONTS.find((f) => f.id === fontId) ?? HOODIE_FONTS[0];
+}
+
 export interface HoodieObjectLayer {
   id: string;
   kind: 'text' | 'symbol';
   content: string;
   x: number; // 0..100 (% of hoodie canvas width)
   y: number; // 0..100 (% of hoodie canvas height)
-  size: number; // px font size (10..64)
+  size: number; // px font size (10..72)
   rotation: number; // degrees (-180..180)
   color: string;
+  fontId?: HoodieFontId;
   fontStyle?: 'bold' | 'script' | 'editorial';
+}
+
+export interface HoodieImageLayer {
+  id: string;
+  uri: string;
+  base64?: string;
+  label?: string;
+  x: number; // 0..100
+  y: number; // 0..100
+  scale: number; // 0.15..2.4
+  rotation: number; // -180..180
+  opacity: number; // 0.1..1
+  maskStyle: HoodiePrintStyle;
+}
+
+export type BrushStyle = 'marker' | 'airbrush' | 'neon';
+
+export interface DrawStroke {
+  id: string;
+  color: string;
+  width: number; // stroke width in 0..100 SVG viewBox units (0.5..10)
+  opacity: number; // 0.15..1
+  style: BrushStyle;
+  points: Array<{ x: number; y: number }>; // normalized 0..100 coordinates
 }
 
 export const BRUSH_ART_MASK_SVG = `url("data:image/svg+xml;utf8,${encodeURIComponent(

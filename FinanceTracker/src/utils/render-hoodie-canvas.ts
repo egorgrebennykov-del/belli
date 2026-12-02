@@ -1,4 +1,11 @@
-import { HoodieObjectLayer, HoodiePattern, HoodiePrintStyle } from '@/utils/ai-designer';
+import {
+  DrawStroke,
+  getFontDef,
+  HoodieImageLayer,
+  HoodieObjectLayer,
+  HoodiePattern,
+  HoodiePrintStyle,
+} from '@/utils/ai-designer';
 
 function loadBrowserImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -44,8 +51,8 @@ function traceOrganicBrushPath(ctx: CanvasRenderingContext2D, w: number, h: numb
       0.06 * Math.sin(t * 7 + 0.5) +
       0.04 * Math.cos(t * 13 + 1.2) +
       0.025 * Math.sin(t * 19);
-    const rx = (w * 0.46) * wobble;
-    const ry = (h * 0.46) * wobble;
+    const rx = w * 0.46 * wobble;
+    const ry = h * 0.46 * wobble;
     const x = w / 2 + Math.cos(t) * rx;
     const y = h / 2 + Math.sin(t) * ry;
     if (i === 0) ctx.moveTo(x, y);
@@ -59,26 +66,22 @@ function traceGrungePosterPath(ctx: CanvasRenderingContext2D, w: number, h: numb
   ctx.beginPath();
   const segs = 22;
   const pad = 8;
-  // Top edge
   for (let i = 0; i <= segs; i++) {
     const x = pad + (i / segs) * (w - pad * 2);
     const y = pad + jag(i, 4.5);
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
-  // Right edge
   for (let i = 1; i <= segs; i++) {
     const x = w - pad + jag(i + 25, 5);
     const y = pad + (i / segs) * (h - pad * 2);
     ctx.lineTo(x, y);
   }
-  // Bottom edge
   for (let i = segs - 1; i >= 0; i--) {
     const x = pad + (i / segs) * (w - pad * 2);
     const y = h - pad + jag(i + 50, 4.5);
     ctx.lineTo(x, y);
   }
-  // Left edge
   for (let i = segs - 1; i >= 1; i--) {
     const x = pad + jag(i + 75, 5);
     const y = pad + (i / segs) * (h - pad * 2);
@@ -87,21 +90,100 @@ function traceGrungePosterPath(ctx: CanvasRenderingContext2D, w: number, h: numb
   ctx.closePath();
 }
 
+async function drawSingleImageLayer(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  layer: HoodieImageLayer
+) {
+  const artImg = await loadBrowserImage(layer.uri);
+  if (!artImg) return;
+
+  const opacity = Math.max(0.05, Math.min(1, layer.opacity ?? 1));
+  const rotRad = ((layer.rotation ?? 0) * Math.PI) / 180;
+  const style: HoodiePrintStyle = layer.maskStyle ?? 'raw';
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+
+  if (style === 'all-over') {
+    drawCoverImage(ctx, artImg, 0, 0, size, size);
+  } else {
+    const cx = (layer.x / 100) * size;
+    const cy = (layer.y / 100) * size;
+    ctx.translate(cx, cy);
+    ctx.rotate(rotRad);
+
+    if (style === 'vintage-poster') {
+      const pw = Math.round(188 * layer.scale);
+      const ph = Math.round(256 * layer.scale);
+      const artCanvas = document.createElement('canvas');
+      artCanvas.width = pw;
+      artCanvas.height = ph;
+      const actx = artCanvas.getContext('2d');
+      if (actx) {
+        actx.save();
+        traceGrungePosterPath(actx, pw, ph);
+        actx.clip();
+        drawCoverImage(actx, artImg, 0, 0, pw, ph);
+        actx.restore();
+        ctx.drawImage(artCanvas, -pw / 2, -ph / 2, pw, ph);
+      }
+    } else if (style === 'brush-art') {
+      const box = Math.round(220 * layer.scale);
+      const artCanvas = document.createElement('canvas');
+      artCanvas.width = box;
+      artCanvas.height = box;
+      const actx = artCanvas.getContext('2d');
+      if (actx) {
+        actx.save();
+        traceOrganicBrushPath(actx, box, box);
+        actx.clip();
+        drawCoverImage(actx, artImg, 0, 0, box, box);
+        actx.restore();
+        ctx.drawImage(artCanvas, -box / 2, -box / 2, box, box);
+      }
+    } else if (style === 'raw') {
+      const box = Math.round(205 * layer.scale);
+      drawCoverImage(ctx, artImg, -box / 2, -box / 2, box, box);
+    } else {
+      const box = Math.round(180 * layer.scale);
+      const artCanvas = document.createElement('canvas');
+      artCanvas.width = box;
+      artCanvas.height = box;
+      const actx = artCanvas.getContext('2d');
+      if (actx) {
+        drawCoverImage(actx, artImg, 0, 0, box, box);
+        actx.globalCompositeOperation = 'destination-in';
+        const radial = actx.createRadialGradient(
+          box / 2,
+          box / 2,
+          box * 0.28,
+          box / 2,
+          box / 2,
+          box * 0.5
+        );
+        radial.addColorStop(0, 'rgba(0,0,0,1)');
+        radial.addColorStop(0.7, 'rgba(0,0,0,0.92)');
+        radial.addColorStop(1, 'rgba(0,0,0,0)');
+        actx.fillStyle = radial;
+        actx.fillRect(0, 0, box, box);
+        ctx.drawImage(artCanvas, -box / 2, -box / 2, box, box);
+      }
+    }
+  }
+  ctx.restore();
+}
+
 export async function renderHoodieToPngBase64(params: {
   position: 'front' | 'back';
-  printStyle?: HoodiePrintStyle;
   colorMode: 'solid' | 'gradient';
   primaryHex: string;
   secondaryHex: string;
   gradientAngle: number;
   pattern: HoodiePattern;
   patternAccentHex: string;
-  artUrl: string | null;
-  artX: number;
-  artY: number;
-  artScale: number;
-  artRotation?: number;
-  artOpacity?: number;
+  imageLayers?: HoodieImageLayer[];
+  strokes?: DrawStroke[];
   objects: HoodieObjectLayer[];
 }): Promise<string | undefined> {
   if (process.env.EXPO_OS !== 'web' || typeof document === 'undefined') {
@@ -109,7 +191,6 @@ export async function renderHoodieToPngBase64(params: {
   }
 
   const size = 600;
-  const style: HoodiePrintStyle = params.printStyle ?? 'brush-art';
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -196,112 +277,93 @@ export async function renderHoodieToPngBase64(params: {
     ctx.restore();
   }
 
-  // 3. Artwork Photo Print by Creative Style (with full rotation & opacity support)
-  if (params.artUrl) {
-    const artImg = await loadBrowserImage(params.artUrl);
-    if (artImg) {
-      const opacity = Math.max(0.05, Math.min(1, params.artOpacity ?? 1));
-      const rotRad = ((params.artRotation ?? 0) * Math.PI) / 180;
-
-      ctx.save();
-      ctx.globalAlpha = opacity;
-
-      if (style === 'all-over') {
-        drawCoverImage(ctx, artImg, 0, 0, size, size);
-      } else {
-        const cx = (params.artX / 100) * size;
-        const cy = (params.artY / 100) * size;
-        ctx.translate(cx, cy);
-        ctx.rotate(rotRad);
-
-        if (style === 'vintage-poster') {
-          const pw = Math.round(188 * params.artScale);
-          const ph = Math.round(256 * params.artScale);
-          const artCanvas = document.createElement('canvas');
-          artCanvas.width = pw;
-          artCanvas.height = ph;
-          const actx = artCanvas.getContext('2d');
-          if (actx) {
-            actx.save();
-            traceGrungePosterPath(actx, pw, ph);
-            actx.clip();
-            drawCoverImage(actx, artImg, 0, 0, pw, ph);
-            actx.restore();
-            ctx.drawImage(artCanvas, -pw / 2, -ph / 2, pw, ph);
-          }
-        } else if (style === 'brush-art') {
-          const box = Math.round(220 * params.artScale);
-          const artCanvas = document.createElement('canvas');
-          artCanvas.width = box;
-          artCanvas.height = box;
-          const actx = artCanvas.getContext('2d');
-          if (actx) {
-            actx.save();
-            traceOrganicBrushPath(actx, box, box);
-            actx.clip();
-            drawCoverImage(actx, artImg, 0, 0, box, box);
-            actx.restore();
-            ctx.drawImage(artCanvas, -box / 2, -box / 2, box, box);
-          }
-        } else if (style === 'raw') {
-          const box = Math.round(210 * params.artScale);
-          drawCoverImage(ctx, artImg, -box / 2, -box / 2, box, box);
-        } else {
-          const box = Math.round(170 * params.artScale);
-          const artCanvas = document.createElement('canvas');
-          artCanvas.width = box;
-          artCanvas.height = box;
-          const actx = artCanvas.getContext('2d');
-          if (actx) {
-            drawCoverImage(actx, artImg, 0, 0, box, box);
-            actx.globalCompositeOperation = 'destination-in';
-            const radial = actx.createRadialGradient(
-              box / 2,
-              box / 2,
-              box * 0.28,
-              box / 2,
-              box / 2,
-              box * 0.5
-            );
-            radial.addColorStop(0, 'rgba(0,0,0,1)');
-            radial.addColorStop(0.7, 'rgba(0,0,0,0.92)');
-            radial.addColorStop(1, 'rgba(0,0,0,0)');
-            actx.fillStyle = radial;
-            actx.fillRect(0, 0, box, box);
-            ctx.drawImage(artCanvas, -box / 2, -box / 2, box, box);
-          }
-        }
-      }
-      ctx.restore();
-    }
+  // 3. Multiple Photo Layers (in order, anywhere on the hoodie!)
+  for (const layer of params.imageLayers ?? []) {
+    await drawSingleImageLayer(ctx, size, layer);
   }
 
-  // 4. Typography & Object Layers
+  // 4. Freehand Drawing Strokes (Marker, Airbrush, Neon Glow)
+  for (const stroke of params.strokes ?? []) {
+    if (stroke.points.length < 1) continue;
+    ctx.save();
+    ctx.globalAlpha = stroke.opacity;
+    ctx.strokeStyle = stroke.color;
+    ctx.fillStyle = stroke.color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const pxWidth = Math.max(2, (stroke.width / 100) * size);
+    ctx.lineWidth = pxWidth;
+
+    if (stroke.style === 'airbrush') {
+      ctx.shadowColor = stroke.color;
+      ctx.shadowBlur = pxWidth * 1.4;
+    } else if (stroke.style === 'neon') {
+      ctx.shadowColor = stroke.color;
+      ctx.shadowBlur = pxWidth * 2.2;
+    }
+
+    ctx.beginPath();
+    const p0 = stroke.points[0];
+    ctx.moveTo((p0.x / 100) * size, (p0.y / 100) * size);
+    if (stroke.points.length === 1) {
+      ctx.lineTo((p0.x / 100) * size + 0.1, (p0.y / 100) * size + 0.1);
+    } else {
+      for (let i = 1; i < stroke.points.length; i++) {
+        const pt = stroke.points[i];
+        ctx.lineTo((pt.x / 100) * size, (pt.y / 100) * size);
+      }
+    }
+    ctx.stroke();
+
+    if (stroke.style === 'neon') {
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = Math.max(1.5, pxWidth * 0.38);
+      ctx.shadowBlur = 4;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 5. Typography & Symbol Layers (All 8 Font Styles!)
   for (const obj of params.objects) {
     ctx.save();
     const ox = (obj.x / 100) * size;
     const oy = (obj.y / 100) * size;
     ctx.translate(ox, oy);
     ctx.rotate((obj.rotation * Math.PI) / 180);
-    ctx.fillStyle = obj.color;
-    const px = Math.round(obj.size * 1.95);
-    if (obj.fontStyle === 'script') {
-      ctx.font = `italic 700 ${px}px Georgia, "Times New Roman", serif`;
-      ctx.shadowColor = 'rgba(0,0,0,0.45)';
-      ctx.shadowBlur = 8;
-      ctx.shadowOffsetY = 3;
-    } else if (obj.fontStyle === 'editorial') {
-      ctx.font = `700 ${px}px Georgia, serif`;
-    } else {
-      ctx.font = `900 ${px}px system-ui, sans-serif`;
-    }
+
+    const fontDef = getFontDef(obj.fontId);
+    const px = Math.round(obj.size * 1.65);
+    const displayText = fontDef.uppercase && obj.kind === 'text' ? obj.content.toUpperCase() : obj.content;
+    ctx.font = `${fontDef.fontStyle} ${fontDef.fontWeight} ${px}px ${fontDef.fontFamily}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(obj.content, 0, 0);
+
+    if (fontDef.neon) {
+      ctx.shadowColor = obj.color;
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = obj.color;
+      ctx.fillText(displayText, 0, 0);
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(displayText, 0, 0);
+    } else if (fontDef.outline) {
+      ctx.strokeStyle = obj.color;
+      ctx.lineWidth = Math.max(2, px * 0.06);
+      ctx.strokeText(displayText, 0, 0);
+    } else {
+      if (fontDef.id === 'script-italic') {
+        ctx.shadowColor = 'rgba(0,0,0,0.4)';
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetY = 3;
+      }
+      ctx.fillStyle = obj.color;
+      ctx.fillText(displayText, 0, 0);
+    }
     ctx.restore();
   }
 
-  // 5. Inverted Cutout Mask (Clips everything strictly to the hoodie silhouette!)
+  // 6. Inverted Cutout Mask (Clips everything strictly to the hoodie silhouette!)
   const cutoutImg = await loadBrowserImage(
     params.position === 'front'
       ? '/mockups/hoodie-front-cutout.png'
@@ -311,7 +373,7 @@ export async function renderHoodieToPngBase64(params: {
     ctx.drawImage(cutoutImg, 12, 12, size - 24, size - 24);
   }
 
-  // 6. Realistic Fabric Folds & Shadows
+  // 7. Realistic Fabric Folds & Shadows ON TOP
   const shadeImg = await loadBrowserImage(
     params.position === 'front'
       ? '/mockups/hoodie-front-shade.png'
