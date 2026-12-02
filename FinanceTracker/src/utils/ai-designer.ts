@@ -1,4 +1,5 @@
 export type HoodiePattern = 'solid' | 'aurora' | 'grid' | 'speckle' | 'acid';
+export type HoodiePrintStyle = 'all-over' | 'brush-art' | 'vintage-poster' | 'minimal-emblem';
 
 export interface HoodieObjectLayer {
   id: string;
@@ -9,7 +10,24 @@ export interface HoodieObjectLayer {
   size: number; // px font size (12..48)
   rotation: number; // degrees (-45..45)
   color: string;
+  fontStyle?: 'bold' | 'script' | 'editorial';
 }
+
+/**
+ * SVG masks for organic painterly brush edges (like Image 2)
+ * and distressed grunge vertical poster edges (like Image 3).
+ */
+export const BRUSH_ART_MASK_SVG = `url("data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="none">
+    <path fill="black" d="M22,26 C36,12 58,19 78,12 C102,4 128,15 152,11 C172,8 186,22 184,40 C193,58 182,76 190,96 C196,114 184,132 188,150 C192,168 176,184 156,183 C136,192 114,182 94,188 C70,194 48,183 28,185 C12,186 7,168 14,150 C4,130 16,112 9,92 C3,72 17,56 12,38 C10,28 16,30 22,26 Z"/>
+  </svg>`
+)}")`;
+
+export const VINTAGE_POSTER_MASK_SVG = `url("data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260" preserveAspectRatio="none">
+    <path fill="black" d="M12,10 L26,6 L38,14 L54,5 L70,12 L88,4 L108,11 L126,5 L146,12 L164,6 L184,11 L192,28 L186,46 L194,68 L187,90 L195,114 L186,138 L193,162 L185,186 L194,210 L186,234 L190,250 L172,254 L154,246 L136,255 L116,248 L96,256 L76,247 L56,254 L36,246 L16,252 L8,234 L15,212 L6,188 L14,164 L7,140 L15,116 L6,92 L14,68 L8,44 L14,24 Z"/>
+  </svg>`
+)}")`;
 
 function rgbToHex(r: number, g: number, b: number): string {
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -55,29 +73,29 @@ const RU_TO_EN_MAP: Array<[RegExp, string]> = [
   [/тигр[а-я]*/gi, 'tiger'],
   [/лев|льв[а-я]*/gi, 'lion'],
   [/медвед[ьяюе]+/gi, 'bear'],
-  [/ор[её]л|птиц[а-я]*/gi, 'eagle bird'],
+  [/ор[её]л|птиц[а-я]*/gi, 'eagle'],
   [/зме[яию]+/gi, 'snake'],
   [/акул[а-я]*/gi, 'shark'],
   [/череп[а-я]*/gi, 'skull'],
   [/скелет[а-я]*/gi, 'skeleton'],
   [/огон[ь]|огнен[а-я]*|плам[яени]+/gi, 'fire flame'],
-  [/вод[аыу]|океан[а-я]*|волн[а-я]*|мор[ея]/gi, 'ocean wave'],
-  [/космос[а-я]*|галактик[а-я]*|звезд[а-я]*|планет[а-я]*/gi, 'space galaxy'],
-  [/аниме/gi, 'anime'],
-  [/робот[а-я]*/gi, 'robot'],
-  [/цвет[ыок]+|роз[аыу]|сакур[а-я]*/gi, 'flower blossom'],
+  [/вод[аыу]|океан[а-я]*|волн[а-я]*|мор[ея]/gi, 'ocean waves'],
+  [/пальм[а-я]*|пляж[а-я]*|тропик[а-я]*/gi, 'tropical palm beach'],
+  [/космос[а-я]*|галактик[а-я]*|звезд[а-я]*|планет[а-я]*/gi, 'space galaxy nebula'],
+  [/аниме/gi, 'anime illustration'],
+  [/робот[а-я]*/gi, 'robot mecha'],
+  [/цвет[ыок]+|роз[аыу]|сакур[а-я]*/gi, 'floral sakura'],
   [/гор[аы]|лес[а-я]*|природ[а-я]*|дерев[оья]+/gi, 'mountain forest'],
-  [/молни[яию]+|гроз[аы]/gi, 'lightning'],
+  [/молни[яию]+|гроз[аы]/gi, 'lightning storm'],
   [/ангел[а-я]*|крыл[ья]+/gi, 'angel wings'],
   [/демон[а-я]*/gi, 'demon'],
   [/солнц[еа]|закат[а-я]*/gi, 'sunset'],
   [/лун[аыу]/gi, 'moon'],
   [/город[а-я]*|ноч[ьи]/gi, 'night city'],
   [/музык[а-я]*|гитар[а-я]*/gi, 'electric guitar'],
-  [/деньг[и]|доллар[а-я]*/gi, 'money'],
   [/сердц[еа]|любов[ьи]/gi, 'heart'],
   [/корон[а-я]*/gi, 'crown'],
-  [/меч[а-я]*|катан[а-я]*/gi, 'katana sword'],
+  [/меч[а-я]*|катан[а-я]*/gi, 'katana'],
   [/золо[т][а-я]*/gi, 'golden'],
   [/красн[а-я]*/gi, 'red'],
   [/син[ийяею]+|голуб[а-я]*/gi, 'blue'],
@@ -117,8 +135,50 @@ interface OpenverseImage {
   thumbnail?: string;
 }
 
+const STYLE_ROTATION: HoodiePrintStyle[] = ['all-over', 'brush-art', 'vintage-poster', 'minimal-emblem'];
+let styleCycleCursor = 0;
+let lastPickedUrl: string | null = null;
+
+function pickCreativePosterLines(p: string): [string, string] {
+  if (p.includes('ocean') || p.includes('wave') || p.includes('sea') || p.includes('beach') || p.includes('palm')) {
+    const opts: Array<[string, string]> = [
+      ['Sea', 'see you'],
+      ['Endless', 'Tide'],
+      ['Wild', 'Coast'],
+      ['Salt &', 'Horizon'],
+    ];
+    return opts[Math.floor(Math.random() * opts.length)];
+  }
+  if (p.includes('dragon') || p.includes('fire') || p.includes('demon')) {
+    return ['Ember', 'Reign'];
+  }
+  if (p.includes('space') || p.includes('galaxy') || p.includes('moon')) {
+    return ['Beyond', 'Orbit'];
+  }
+  if (p.includes('cyber') || p.includes('neon') || p.includes('city')) {
+    return ['Neon', 'Pulse'];
+  }
+  if (p.includes('mountain') || p.includes('forest')) {
+    return ['Into the', 'Wild'];
+  }
+  if (p.includes('sunset') || p.includes('sun')) {
+    return ['Golden', 'Hour'];
+  }
+  if (p.includes('flower') || p.includes('sakura')) {
+    return ['Bloom', 'Club'];
+  }
+  const generic: Array<[string, string]> = [
+    ['Wavie', 'Studio'],
+    ['Dream', 'State'],
+    ['After', 'Hours'],
+  ];
+  return generic[Math.floor(Math.random() * generic.length)];
+}
+
 export async function generateAiHoodieDesign(userPrompt: string): Promise<{
   artworkUrl: string | null;
+  printStyle: HoodiePrintStyle;
+  position: 'front' | 'back';
   useGradient: boolean;
   primaryHex: string;
   secondaryHex: string;
@@ -140,178 +200,191 @@ export async function generateAiHoodieDesign(userPrompt: string): Promise<{
     p.includes('blank') ||
     p.includes('plain');
 
-  let hue = 258;
-  let sat = 58;
-  let light = 18;
-  let secondaryOffset = 42;
-  let pattern: HoodiePattern = 'aurora';
-  let emblem = '✦';
-  let sleeveTag = 'WAVIE';
-
-  let hash = 0;
-  for (let i = 0; i < p.length; i++) {
-    hash = (hash * 31 + p.charCodeAt(i)) & 0xffff;
-  }
-
-  if (p.includes('dragon') || p.includes('fire') || p.includes('red') || p.includes('demon')) {
-    hue = 352;
-    sat = 68;
-    light = 20;
-    secondaryOffset = 32;
-    pattern = 'acid';
-    emblem = '✴';
-    sleeveTag = 'DRGN';
-  } else if (p.includes('car') || p.includes('motorcycle') || p.includes('speed')) {
-    hue = 225;
-    sat = 62;
-    light = 16;
-    secondaryOffset = 140;
-    pattern = 'grid';
-    emblem = '///';
-    sleeveTag = 'TURBO';
-  } else if (p.includes('ocean') || p.includes('blue') || p.includes('wave') || p.includes('ice')) {
-    hue = 206;
-    sat = 65;
-    light = 22;
-    secondaryOffset = 28;
-    pattern = 'aurora';
-    emblem = '◈';
-    sleeveTag = 'WAVE';
-  } else if (p.includes('cyber') || p.includes('neon') || p.includes('purple')) {
-    hue = 268;
-    sat = 72;
-    light = 22;
-    secondaryOffset = 52;
-    pattern = 'grid';
-    emblem = '❖';
-    sleeveTag = 'CYBER';
-  } else if (p.includes('forest') || p.includes('green') || p.includes('snake')) {
-    hue = 152;
-    sat = 58;
-    light = 18;
-    secondaryOffset = 36;
-    pattern = 'speckle';
-    emblem = '✦';
-    sleeveTag = 'WILD';
-  } else if (p.includes('gold') || p.includes('sun') || p.includes('tiger') || p.includes('lion')) {
-    hue = 34;
-    sat = 70;
-    light = 24;
-    secondaryOffset = 22;
-    pattern = 'speckle';
-    emblem = '✧';
-    sleeveTag = 'GOLD';
-  } else if (p.includes('pink') || p.includes('flower') || p.includes('anime')) {
-    hue = 326;
-    sat = 60;
-    light = 28;
-    secondaryOffset = 38;
-    pattern = 'aurora';
-    emblem = '✕';
-    sleeveTag = 'TOKYO';
-  } else if (p.includes('space') || p.includes('moon') || p.includes('star')) {
-    hue = 248;
-    sat = 64;
-    light = 14;
-    secondaryOffset = 45;
-    pattern = 'speckle';
-    emblem = '☉';
-    sleeveTag = 'COSMO';
-  } else if (p.includes('white') || p.includes('minimal') || p.includes('angel')) {
-    hue = 240;
-    sat = 12;
-    light = 90;
-    secondaryOffset = 20;
-    pattern = 'solid';
-    emblem = '✦';
-    sleeveTag = 'PURE';
+  // 1. Choose a creative layout style (respect explicit keywords, otherwise rotate through diverse styles!)
+  let printStyle: HoodiePrintStyle;
+  if (p.includes('all over') || p.includes('все худи') || p.includes('всё худи') || p.includes('полностью') || p.includes('3d')) {
+    printStyle = 'all-over';
+  } else if (p.includes('постер') || p.includes('poster') || p.includes('винтаж') || p.includes('vintage') || p.includes('надпис')) {
+    printStyle = 'vintage-poster';
+  } else if (p.includes('кисть') || p.includes('акварел') || p.includes('brush') || p.includes('paint') || p.includes('спин')) {
+    printStyle = 'brush-art';
   } else {
-    hue = hash % 360;
+    printStyle = STYLE_ROTATION[styleCycleCursor % STYLE_ROTATION.length];
+    styleCycleCursor += 1;
   }
 
-  if (p.includes('grid') || p.includes('сетк')) pattern = 'grid';
-  else if (p.includes('star') || p.includes('звезд')) pattern = 'speckle';
-  else if (p.includes('acid') || p.includes('кислот')) pattern = 'acid';
-  else if (p.includes('solid') || p.includes('однотон')) pattern = 'solid';
+  // Place brush-art occasionally on the back (like Image 2!), or if user explicitly mentions back
+  const position: 'front' | 'back' =
+    p.includes('спин') || p.includes('back')
+      ? 'back'
+      : printStyle === 'brush-art' && Math.random() > 0.45
+        ? 'back'
+        : 'front';
 
-  const primaryHex = hslToHex(hue, sat, light);
-  const secondaryHex = hslToHex(
-    (hue + secondaryOffset) % 360,
-    Math.min(88, sat + 14),
-    Math.min(54, light + 22)
-  );
-  const contrastHex = light > 60 ? '#181622' : '#FAF7F2';
-  const gradientAngle = 135;
+  // 2. Pick editorial garment fabric colors tailored to the chosen style (NOT muddy dark grey every time!)
+  let primaryHex = '#F4EFE2'; // warm cream (like Image 3)
+  let secondaryHex = '#E5DEC9';
+  let useGradient = false;
+  let pattern: HoodiePattern = 'solid';
 
+  const lightEditorialBases = ['#ECEEF1', '#F5F0E1', '#F8F7F4', '#E8E3D5'];
+  const darkEditorialBases = ['#14151B', '#111827', '#1C1626', '#0F1F24'];
+
+  if (printStyle === 'brush-art') {
+    // Crisp heather light grey or warm cream (like Image 2) or jet black for high contrast
+    const pickLight = !p.includes('черн') && !p.includes('black') && !p.includes('темн');
+    primaryHex = pickLight
+      ? lightEditorialBases[Math.floor(Math.random() * lightEditorialBases.length)]
+      : darkEditorialBases[Math.floor(Math.random() * darkEditorialBases.length)];
+    secondaryHex = primaryHex;
+    useGradient = false;
+    pattern = 'solid';
+  } else if (printStyle === 'vintage-poster') {
+    // Warm cream / vintage off-white (like Image 3) or deep obsidian
+    const pickCream = !p.includes('черн') && !p.includes('black');
+    primaryHex = pickCream ? '#F5F0DF' : '#16161C';
+    secondaryHex = primaryHex;
+    useGradient = false;
+    pattern = 'solid';
+  } else if (printStyle === 'all-over') {
+    // Deep matching base behind full-bleed all-over print (like Image 4)
+    primaryHex = '#0D2638';
+    secondaryHex = '#1E5B7A';
+    useGradient = true;
+    pattern = 'solid';
+  } else {
+    // Minimal emblem — stylish gradient or muted streetwear tone
+    let hue = Math.floor(Math.random() * 360);
+    if (p.includes('ocean') || p.includes('wave') || p.includes('blue')) hue = 204;
+    else if (p.includes('dragon') || p.includes('fire') || p.includes('red')) hue = 352;
+    else if (p.includes('cyber') || p.includes('neon') || p.includes('purple')) hue = 266;
+    else if (p.includes('forest') || p.includes('green')) hue = 152;
+    else if (p.includes('sunset') || p.includes('gold')) hue = 32;
+    primaryHex = hslToHex(hue, 48, 18);
+    secondaryHex = hslToHex((hue + 34) % 360, 60, 34);
+    useGradient = true;
+    pattern = 'aurora';
+  }
+
+  const isLightFabric =
+    primaryHex.startsWith('#F') || primaryHex.startsWith('#E') || primaryHex.startsWith('#D');
+  const contrastHex = isLightFabric ? '#18181E' : '#FAF7F2';
+  const gradientAngle = [90, 135, 180][Math.floor(Math.random() * 3)];
+
+  // 3. Fetch rich, style-appropriate artwork from Openverse (avoiding repeats!)
   let artworkUrl: string | null = null;
   if (!wantsNoPhoto) {
-    const cleanQ =
+    const cleanTopic =
       english
-        .replace(/\b(hoodie|shirt|print|draw|generate|make|create|with|on)\b/gi, '')
-        .trim() || 'streetwear art';
+        .replace(/\b(hoodie|shirt|print|draw|generate|make|create|with|on|all over|poster|vintage)\b/gi, '')
+        .trim() || 'ocean wave';
 
-    const res = await fetch(
-      `https://api.openverse.org/v1/images/?q=${encodeURIComponent(cleanQ)}&page_size=15`
-    );
-    if (res.ok) {
-      const data = (await res.json()) as { results?: OpenverseImage[] };
-      const valid = (data.results ?? []).filter((item) => item.thumbnail || item.url);
-      if (valid.length > 0) {
-        const chosen = valid[Math.floor(Math.random() * Math.min(8, valid.length))];
-        artworkUrl = chosen.thumbnail || chosen.url!;
+    const styleQuerySuffix =
+      printStyle === 'all-over'
+        ? `${cleanTopic} texture pattern`
+        : printStyle === 'brush-art'
+          ? `${cleanTopic} painting illustration`
+          : printStyle === 'vintage-poster'
+            ? `${cleanTopic} vintage art`
+            : `${cleanTopic} graphic art`;
+
+    const tryQueries = [styleQuerySuffix, cleanTopic];
+    for (const q of tryQueries) {
+      try {
+        const res = await fetch(
+          `https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20`
+        );
+        if (!res.ok) continue;
+        const data = (await res.json()) as { results?: OpenverseImage[] };
+        const valid = (data.results ?? []).filter(
+          (item) => (item.thumbnail || item.url) && (item.thumbnail || item.url) !== lastPickedUrl
+        );
+        if (valid.length > 0) {
+          const chosen = valid[Math.floor(Math.random() * Math.min(14, valid.length))];
+          artworkUrl = chosen.thumbnail || chosen.url!;
+          lastPickedUrl = artworkUrl;
+          break;
+        }
+      } catch {
+        // try next query
       }
     }
   }
 
-  // AI places matching streetwear accents across sleeves, hood, and lower pocket!
+  // 4. Creative, non-repetitive object layers (ZERO ugly sleeve diamonds!)
   const now = Date.now();
-  const objects: HoodieObjectLayer[] = [
-    {
-      id: `ai-obj-${now}-1`,
-      kind: 'symbol',
-      content: emblem,
-      x: 18, // centered on left sleeve
-      y: 55,
-      size: 18,
-      rotation: -22,
-      color: contrastHex,
-    },
-    {
-      id: `ai-obj-${now}-2`,
-      kind: 'symbol',
-      content: emblem,
-      x: 82, // centered on right sleeve
-      y: 55,
-      size: 18,
-      rotation: 22,
-      color: contrastHex,
-    },
-    {
-      id: `ai-obj-${now}-3`,
-      kind: 'text',
-      content: sleeveTag,
-      x: 50, // lower pocket branding
-      y: 74,
-      size: 13,
-      rotation: 0,
-      color: contrastHex,
-    },
-  ];
+  let objects: HoodieObjectLayer[] = [];
+
+  if (printStyle === 'vintage-poster') {
+    // Expressive layered script/editorial typography right over the distressed poster (like Image 3!)
+    const [line1, line2] = pickCreativePosterLines(p);
+    objects = [
+      {
+        id: `ai-poster-${now}-1`,
+        kind: 'text',
+        content: line1,
+        x: 50,
+        y: 41,
+        size: 30,
+        rotation: -6,
+        color: '#FAF7F0',
+        fontStyle: 'script',
+      },
+      {
+        id: `ai-poster-${now}-2`,
+        kind: 'text',
+        content: line2,
+        x: 52,
+        y: 55,
+        size: 24,
+        rotation: -4,
+        color: '#FAF7F0',
+        fontStyle: 'script',
+      },
+    ];
+  } else if (printStyle === 'minimal-emblem') {
+    const [line1] = pickCreativePosterLines(p);
+    objects = [
+      {
+        id: `ai-min-${now}-1`,
+        kind: 'text',
+        content: line1.toUpperCase(),
+        x: 50,
+        y: 66,
+        size: 13,
+        rotation: 0,
+        color: contrastHex,
+        fontStyle: 'editorial',
+      },
+    ];
+  }
+  // For 'all-over' (Image 4) and 'brush-art' (Image 2), keep objects cleanly empty so the art shines!
+
+  const styleLabels: Record<HoodiePrintStyle, string> = {
+    'all-over': 'All-Over Print',
+    'brush-art': 'Brush Art',
+    'vintage-poster': 'Vintage Poster',
+    'minimal-emblem': 'Minimal Edition',
+  };
 
   const cleanTitle = userPrompt
     .trim()
-    .slice(0, 36)
+    .slice(0, 28)
     .replace(/^\w/, (c) => c.toUpperCase());
 
   return {
     artworkUrl,
-    useGradient: !p.includes('однотон') && !p.includes('solid'),
+    printStyle,
+    position,
+    useGradient,
     primaryHex,
     secondaryHex,
     contrastHex,
     gradientAngle,
     pattern,
     objects,
-    suggestedTitle: cleanTitle ? `Wavie AI: ${cleanTitle}` : 'Wavie AI Custom Hoodie',
+    suggestedTitle: cleanTitle
+      ? `${cleanTitle} — ${styleLabels[printStyle]}`
+      : `Wavie ${styleLabels[printStyle]}`,
   };
 }

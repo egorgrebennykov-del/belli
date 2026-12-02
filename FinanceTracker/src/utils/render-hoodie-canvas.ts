@@ -1,4 +1,4 @@
-import { HoodieObjectLayer, HoodiePattern } from '@/utils/ai-designer';
+import { HoodieObjectLayer, HoodiePattern, HoodiePrintStyle } from '@/utils/ai-designer';
 
 function loadBrowserImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -10,8 +10,86 @@ function loadBrowserImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+) {
+  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const boxRatio = dw / Math.max(1, dh);
+  let sx = 0;
+  let sy = 0;
+  let sw = img.naturalWidth;
+  let sh = img.naturalHeight;
+  if (imgRatio > boxRatio) {
+    sw = img.naturalHeight * boxRatio;
+    sx = (img.naturalWidth - sw) / 2;
+  } else {
+    sh = img.naturalWidth / boxRatio;
+    sy = (img.naturalHeight - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+}
+
+function traceOrganicBrushPath(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const steps = 40;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * Math.PI * 2;
+    const wobble =
+      1 +
+      0.06 * Math.sin(t * 7 + 0.5) +
+      0.04 * Math.cos(t * 13 + 1.2) +
+      0.025 * Math.sin(t * 19);
+    const rx = (w * 0.46) * wobble;
+    const ry = (h * 0.46) * wobble;
+    const x = w / 2 + Math.cos(t) * rx;
+    const y = h / 2 + Math.sin(t) * ry;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function traceGrungePosterPath(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const jag = (i: number, amp: number) => Math.sin(i * 3.7) * amp + Math.cos(i * 7.3) * (amp * 0.5);
+  ctx.beginPath();
+  const segs = 22;
+  const pad = 8;
+  // Top edge
+  for (let i = 0; i <= segs; i++) {
+    const x = pad + (i / segs) * (w - pad * 2);
+    const y = pad + jag(i, 4.5);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  // Right edge
+  for (let i = 1; i <= segs; i++) {
+    const x = w - pad + jag(i + 25, 5);
+    const y = pad + (i / segs) * (h - pad * 2);
+    ctx.lineTo(x, y);
+  }
+  // Bottom edge
+  for (let i = segs - 1; i >= 0; i--) {
+    const x = pad + (i / segs) * (w - pad * 2);
+    const y = h - pad + jag(i + 50, 4.5);
+    ctx.lineTo(x, y);
+  }
+  // Left edge
+  for (let i = segs - 1; i >= 1; i--) {
+    const x = pad + jag(i + 75, 5);
+    const y = pad + (i / segs) * (h - pad * 2);
+    ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 export async function renderHoodieToPngBase64(params: {
   position: 'front' | 'back';
+  printStyle?: HoodiePrintStyle;
   colorMode: 'solid' | 'gradient';
   primaryHex: string;
   secondaryHex: string;
@@ -29,6 +107,7 @@ export async function renderHoodieToPngBase64(params: {
   }
 
   const size = 600;
+  const style: HoodiePrintStyle = params.printStyle ?? 'brush-art';
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -60,13 +139,27 @@ export async function renderHoodieToPngBase64(params: {
     ctx.save();
     if (params.pattern === 'aurora' || params.pattern === 'acid') {
       ctx.globalAlpha = 0.28;
-      const g1 = ctx.createRadialGradient(size * 0.28, size * 0.35, 10, size * 0.28, size * 0.35, size * 0.45);
+      const g1 = ctx.createRadialGradient(
+        size * 0.28,
+        size * 0.35,
+        10,
+        size * 0.28,
+        size * 0.35,
+        size * 0.45
+      );
       g1.addColorStop(0, params.patternAccentHex);
       g1.addColorStop(1, 'transparent');
       ctx.fillStyle = g1;
       ctx.fillRect(0, 0, size, size);
 
-      const g2 = ctx.createRadialGradient(size * 0.72, size * 0.68, 10, size * 0.72, size * 0.68, size * 0.42);
+      const g2 = ctx.createRadialGradient(
+        size * 0.72,
+        size * 0.68,
+        10,
+        size * 0.72,
+        size * 0.68,
+        size * 0.42
+      );
       g2.addColorStop(0, params.patternAccentHex);
       g2.addColorStop(1, 'transparent');
       ctx.fillStyle = g2;
@@ -101,40 +194,85 @@ export async function renderHoodieToPngBase64(params: {
     ctx.restore();
   }
 
-  // 3. Artwork Photo Print with Soft Radial Feather Mask (Zero hard square edges!)
+  // 3. Artwork Photo Print by Creative Style
   if (params.artUrl) {
     const artImg = await loadBrowserImage(params.artUrl);
     if (artImg) {
-      const box = Math.round(205 * params.artScale);
-      const ax = (params.artX / 100) * size - box / 2;
-      const ay = (params.artY / 100) * size - box / 2;
+      if (style === 'all-over') {
+        // FULL ALL-OVER PRINT across hood, chest, sleeves, cuffs, and pocket (like Image 4!)
+        ctx.save();
+        drawCoverImage(ctx, artImg, 0, 0, size, size);
+        ctx.restore();
+      } else if (style === 'vintage-poster') {
+        // TALL DISTRESSED GRUNGE POSTER (like Image 3!)
+        const pw = Math.round(188 * params.artScale);
+        const ph = Math.round(256 * params.artScale);
+        const ax = (params.artX / 100) * size - pw / 2;
+        const ay = (params.artY / 100) * size - ph / 2;
 
-      const artCanvas = document.createElement('canvas');
-      artCanvas.width = box;
-      artCanvas.height = box;
-      const actx = artCanvas.getContext('2d');
-      if (actx) {
-        actx.drawImage(artImg, 0, 0, box, box);
-        actx.globalCompositeOperation = 'destination-in';
-        const radial = actx.createRadialGradient(
-          box / 2,
-          box / 2,
-          box * 0.24,
-          box / 2,
-          box / 2,
-          box * 0.5
-        );
-        radial.addColorStop(0, 'rgba(0,0,0,1)');
-        radial.addColorStop(0.62, 'rgba(0,0,0,0.92)');
-        radial.addColorStop(1, 'rgba(0,0,0,0)');
-        actx.fillStyle = radial;
-        actx.fillRect(0, 0, box, box);
-        ctx.drawImage(artCanvas, ax, ay, box, box);
+        const artCanvas = document.createElement('canvas');
+        artCanvas.width = pw;
+        artCanvas.height = ph;
+        const actx = artCanvas.getContext('2d');
+        if (actx) {
+          actx.save();
+          traceGrungePosterPath(actx, pw, ph);
+          actx.clip();
+          drawCoverImage(actx, artImg, 0, 0, pw, ph);
+          actx.restore();
+          ctx.drawImage(artCanvas, ax, ay, pw, ph);
+        }
+      } else if (style === 'brush-art') {
+        // ORGANIC PAINTERLY BRUSH-STROKE ARTWORK (like Image 2!)
+        const box = Math.round(220 * params.artScale);
+        const ax = (params.artX / 100) * size - box / 2;
+        const ay = (params.artY / 100) * size - box / 2;
+
+        const artCanvas = document.createElement('canvas');
+        artCanvas.width = box;
+        artCanvas.height = box;
+        const actx = artCanvas.getContext('2d');
+        if (actx) {
+          actx.save();
+          traceOrganicBrushPath(actx, box, box);
+          actx.clip();
+          drawCoverImage(actx, artImg, 0, 0, box, box);
+          actx.restore();
+          ctx.drawImage(artCanvas, ax, ay, box, box);
+        }
+      } else {
+        // MINIMAL EMBLEM (soft circular feather)
+        const box = Math.round(170 * params.artScale);
+        const ax = (params.artX / 100) * size - box / 2;
+        const ay = (params.artY / 100) * size - box / 2;
+
+        const artCanvas = document.createElement('canvas');
+        artCanvas.width = box;
+        artCanvas.height = box;
+        const actx = artCanvas.getContext('2d');
+        if (actx) {
+          drawCoverImage(actx, artImg, 0, 0, box, box);
+          actx.globalCompositeOperation = 'destination-in';
+          const radial = actx.createRadialGradient(
+            box / 2,
+            box / 2,
+            box * 0.28,
+            box / 2,
+            box / 2,
+            box * 0.5
+          );
+          radial.addColorStop(0, 'rgba(0,0,0,1)');
+          radial.addColorStop(0.7, 'rgba(0,0,0,0.92)');
+          radial.addColorStop(1, 'rgba(0,0,0,0)');
+          actx.fillStyle = radial;
+          actx.fillRect(0, 0, box, box);
+          ctx.drawImage(artCanvas, ax, ay, box, box);
+        }
       }
     }
   }
 
-  // 4. All-Over Text & Symbol Objects
+  // 4. Typography & Object Layers
   for (const obj of params.objects) {
     ctx.save();
     const ox = (obj.x / 100) * size;
@@ -142,7 +280,17 @@ export async function renderHoodieToPngBase64(params: {
     ctx.translate(ox, oy);
     ctx.rotate((obj.rotation * Math.PI) / 180);
     ctx.fillStyle = obj.color;
-    ctx.font = `900 ${Math.round(obj.size * 1.95)}px system-ui, sans-serif`;
+    const px = Math.round(obj.size * 1.95);
+    if (obj.fontStyle === 'script') {
+      ctx.font = `italic 700 ${px}px Georgia, "Times New Roman", serif`;
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+    } else if (obj.fontStyle === 'editorial') {
+      ctx.font = `700 ${px}px Georgia, serif`;
+    } else {
+      ctx.font = `900 ${px}px system-ui, sans-serif`;
+    }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(obj.content, 0, 0);

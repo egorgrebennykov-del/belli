@@ -23,9 +23,12 @@ import { saveHoodieToProjectStorage } from '@/services/hoodie-storage';
 import { createNhostProduct } from '@/services/nhost';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 import {
+  BRUSH_ART_MASK_SVG,
   generateAiHoodieDesign,
   HoodieObjectLayer,
   HoodiePattern,
+  HoodiePrintStyle,
+  VINTAGE_POSTER_MASK_SVG,
 } from '@/utils/ai-designer';
 import { renderHoodieToPngBase64 } from '@/utils/render-hoodie-canvas';
 
@@ -131,6 +134,7 @@ export default function CustomHoodieStudioScreen() {
   const { addToBag } = useBag();
 
   // Creator Marketplace pricing & royalty settings
+  const [printStyle, setPrintStyle] = useState<HoodiePrintStyle>('brush-art');
   const [retailPrice, setRetailPrice] = useState<string>('35');
   const [royaltyPercent, setRoyaltyPercent] = useState<number>(15);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
@@ -428,12 +432,16 @@ export default function CustomHoodieStudioScreen() {
       const data = await generateAiHoodieDesign(aiPrompt.trim());
       setArtBase64(undefined);
       setArtUrl(data.artworkUrl);
+      setPrintStyle(data.printStyle);
+      setPosition(data.position);
 
-      // Sample REAL colors from the fetched artwork so the hoodie matches the photo 100%!
+      // Keep crisp editorial cream/heather base for brush-art & vintage-poster (like studio streetwear!),
+      // and sample artwork colors for minimal-emblem / all-over harmony.
       const sampled = data.artworkUrl ? await sampleImageColors(data.artworkUrl) : null;
-      const finalPrimary = sampled ? sampled.edgeHex : data.primaryHex;
-      const finalSecondary = sampled ? sampled.accentHex : data.secondaryHex;
-      const finalContrast = sampled ? sampled.contrastHex : data.contrastHex;
+      const useSampledBase = data.printStyle === 'minimal-emblem' || data.printStyle === 'all-over';
+      const finalPrimary = useSampledBase && sampled ? sampled.edgeHex : data.primaryHex;
+      const finalSecondary = useSampledBase && sampled ? sampled.accentHex : data.secondaryHex;
+      const finalContrast = useSampledBase && sampled ? sampled.contrastHex : data.contrastHex;
 
       setColorMode(data.useGradient ? 'gradient' : 'solid');
       setCustomHex(finalPrimary);
@@ -441,9 +449,21 @@ export default function CustomHoodieStudioScreen() {
       setGradientAngle(data.gradientAngle);
       setPatternAccentHex(finalContrast);
       setPattern(data.pattern);
-      setObjects(data.objects.map((o) => ({ ...o, color: finalContrast })));
+      setArtX(50);
+      setArtY(data.printStyle === 'vintage-poster' ? 50 : 46);
+      setScale(data.printStyle === 'vintage-poster' ? 1.0 : 0.96);
+      setObjects(
+        data.objects.map((o) => ({
+          ...o,
+          color: o.fontStyle === 'script' ? '#FAF7F0' : finalContrast,
+        }))
+      );
       setSelectedObjectId(null);
-      setAiMatchedSwatches([finalPrimary, finalSecondary, finalContrast]);
+      setAiMatchedSwatches(
+        sampled
+          ? [sampled.edgeHex, sampled.accentHex, finalPrimary]
+          : [finalPrimary, finalSecondary, finalContrast]
+      );
       if (data.suggestedTitle) {
         setTitle(data.suggestedTitle);
       }
@@ -515,6 +535,7 @@ export default function CustomHoodieStudioScreen() {
       // 1. Render complete hoodie preview PNG (color/gradient + pattern + artwork + objects + folds)
       const hoodieImageBase64 = await renderHoodieToPngBase64({
         position,
+        printStyle,
         colorMode,
         primaryHex: customHex,
         secondaryHex: gradientEndHex,
@@ -814,43 +835,103 @@ export default function CustomHoodieStudioScreen() {
                 </View>
               ) : null}
 
-              {/* Layer 3: Movable Print Photo with Feathered Radial Mask (Zero hard square edges!) */}
+              {/* Layer 3: Creative Print Artwork (All-Over / Brush Art / Vintage Poster / Minimal) */}
               {artUrl ? (
-                <Pressable
-                  onPress={handleSampleFromArtwork}
-                  style={[
-                    {
+                printStyle === 'all-over' ? (
+                  <Pressable
+                    onPress={handleSampleFromArtwork}
+                    style={{
                       position: 'absolute',
-                      left: `${artX}%`,
-                      top: `${artY}%`,
-                      width: Math.round(104 * scale),
-                      height: Math.round(104 * scale),
-                      marginLeft: -Math.round((104 * scale) / 2),
-                      marginTop: -Math.round((104 * scale) / 2),
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
                       overflow: 'hidden',
-                      borderWidth: eyedropperMode ? 2 : 0,
-                      borderColor: colors.gold,
-                    },
-                    process.env.EXPO_OS === 'web' && !eyedropperMode
-                      ? ({
-                          maskImage:
-                            'radial-gradient(ellipse 68% 68% at 50% 50%, black 46%, transparent 96%)',
-                          WebkitMaskImage:
-                            'radial-gradient(ellipse 68% 68% at 50% 50%, black 46%, transparent 96%)',
-                        } as Record<string, unknown>)
-                      : { borderRadius: 24 },
-                  ]}>
-                  <Image
-                    source={{ uri: artUrl }}
-                    style={{ width: '100%', height: '100%', opacity: 0.96 }}
-                    contentFit="cover"
-                  />
-                </Pressable>
+                    }}>
+                    <Image
+                      source={{ uri: artUrl }}
+                      style={{ width: '100%', height: '100%', opacity: 0.98 }}
+                      contentFit="cover"
+                    />
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={handleSampleFromArtwork}
+                    style={[
+                      {
+                        position: 'absolute',
+                        left: `${artX}%`,
+                        top: `${artY}%`,
+                        width: Math.round(
+                          (printStyle === 'vintage-poster'
+                            ? 106
+                            : printStyle === 'brush-art'
+                              ? 122
+                              : 96) * scale
+                        ),
+                        height: Math.round(
+                          (printStyle === 'vintage-poster'
+                            ? 148
+                            : printStyle === 'brush-art'
+                              ? 122
+                              : 96) * scale
+                        ),
+                        marginLeft: -Math.round(
+                          ((printStyle === 'vintage-poster'
+                            ? 106
+                            : printStyle === 'brush-art'
+                              ? 122
+                              : 96) *
+                            scale) /
+                            2
+                        ),
+                        marginTop: -Math.round(
+                          ((printStyle === 'vintage-poster'
+                            ? 148
+                            : printStyle === 'brush-art'
+                              ? 122
+                              : 96) *
+                            scale) /
+                            2
+                        ),
+                        overflow: 'hidden',
+                        borderWidth: eyedropperMode ? 2 : 0,
+                        borderColor: colors.gold,
+                      },
+                      process.env.EXPO_OS === 'web' && !eyedropperMode
+                        ? ({
+                            maskImage:
+                              printStyle === 'brush-art'
+                                ? BRUSH_ART_MASK_SVG
+                                : printStyle === 'vintage-poster'
+                                  ? VINTAGE_POSTER_MASK_SVG
+                                  : 'radial-gradient(ellipse 68% 68% at 50% 50%, black 52%, transparent 96%)',
+                            WebkitMaskImage:
+                              printStyle === 'brush-art'
+                                ? BRUSH_ART_MASK_SVG
+                                : printStyle === 'vintage-poster'
+                                  ? VINTAGE_POSTER_MASK_SVG
+                                  : 'radial-gradient(ellipse 68% 68% at 50% 50%, black 52%, transparent 96%)',
+                            maskSize: '100% 100%',
+                            WebkitMaskSize: '100% 100%',
+                            maskRepeat: 'no-repeat',
+                            WebkitMaskRepeat: 'no-repeat',
+                          } as Record<string, unknown>)
+                        : { borderRadius: printStyle === 'vintage-poster' ? 8 : 26 },
+                    ]}>
+                    <Image
+                      source={{ uri: artUrl }}
+                      style={{ width: '100%', height: '100%', opacity: 0.96 }}
+                      contentFit="cover"
+                    />
+                  </Pressable>
+                )
               ) : null}
 
-              {/* Layer 4: All-Over Custom Objects (Centered accurately on Hood, Sleeves, Chest, Pocket) */}
+              {/* Layer 4: All-Over Custom Objects & Expressive Typography */}
               {objects.map((obj) => {
                 const isSelected = obj.id === selectedObjectId;
+                const isScript = obj.fontStyle === 'script';
                 return (
                   <Pressable
                     key={obj.id}
@@ -875,9 +956,14 @@ export default function CustomHoodieStudioScreen() {
                       style={{
                         color: obj.color,
                         fontSize: obj.size,
-                        fontWeight: obj.kind === 'text' ? '900' : '700',
-                        letterSpacing: obj.kind === 'text' ? 1.5 : 0,
+                        fontWeight: isScript ? '700' : obj.kind === 'text' ? '900' : '700',
+                        fontStyle: isScript ? 'italic' : 'normal',
+                        fontFamily: isScript ? 'Georgia' : undefined,
+                        letterSpacing: isScript ? 0.5 : obj.kind === 'text' ? 1.5 : 0,
                         textAlign: 'center',
+                        textShadowColor: isScript ? 'rgba(0,0,0,0.48)' : 'transparent',
+                        textShadowOffset: isScript ? { width: 0, height: 2 } : { width: 0, height: 0 },
+                        textShadowRadius: isScript ? 5 : 0,
                       }}>
                       {obj.content}
                     </Text>
@@ -962,6 +1048,41 @@ export default function CustomHoodieStudioScreen() {
                 </>
               )}
             </Text>
+
+            {/* 1-Tap Creative Print Style Switcher */}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
+              {(
+                [
+                  { id: 'all-over', label: 'Full All-Over' },
+                  { id: 'brush-art', label: 'Brush Art' },
+                  { id: 'vintage-poster', label: 'Vintage Poster' },
+                  { id: 'minimal-emblem', label: 'Minimal' },
+                ] as { id: HoodiePrintStyle; label: string }[]
+              ).map((st) => {
+                const active = printStyle === st.id;
+                return (
+                  <Pressable
+                    key={st.id}
+                    onPress={() => setPrintStyle(st.id)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: radius.pill,
+                      backgroundColor: active ? colors.accent : colors.surface,
+                      borderWidth: 1,
+                      borderColor: active ? colors.accent : colors.border,
+                    }}>
+                    <Text
+                      style={[
+                        typography.micro,
+                        { color: active ? colors.onAccent : colors.textSecondary },
+                      ]}>
+                      {st.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
 
           {/* AI Full-Hoodie Designer Card */}
