@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { Href, Link, useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliButton } from '@/components/belli-ui';
@@ -35,9 +35,6 @@ export default function ProfileScreen() {
     toggleUserRole,
     logout,
     updateAvatar,
-    biometricsEnabled,
-    biometricsAvailable,
-    toggleBiometrics,
   } = useAuth();
   const { favoriteIds, bagCount } = useBag();
   const [updatingPhoto, setUpdatingPhoto] = useState(false);
@@ -133,16 +130,6 @@ export default function ProfileScreen() {
       { text: 'Choose from Library', onPress: () => pickProfileImage(false) },
       { text: 'Cancel', style: 'cancel' },
     ]);
-  };
-
-  const handleBiometricToggle = async (next: boolean) => {
-    const ok = await toggleBiometrics(next);
-    if (!ok && next) {
-      Alert.alert(
-        'Biometrics Unavailable',
-        'Could not verify Face ID / Fingerprint on this device.'
-      );
-    }
   };
 
   return (
@@ -258,64 +245,6 @@ export default function ProfileScreen() {
             onPress={() => router.push('/privileged' as Href)}
           />
         ) : null}
-
-        <View
-          style={{
-            backgroundColor: colors.surface,
-            borderRadius: radius.lg,
-            borderWidth: 1,
-            borderColor: colors.border,
-            padding: spacing.md,
-            gap: spacing.md,
-          }}>
-          <Text style={[typography.sectionTitle, { color: colors.text }]}>Boutique Studio</Text>
-
-          <Link href="/product/manage" asChild>
-            <Pressable
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                paddingVertical: spacing.xs,
-              }}>
-              <View>
-                <Text style={[typography.cardTitle, { color: colors.text }]}>
-                  Publish New Piece
-                </Text>
-                <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                  Insert a new garment directly into Nhost Postgres
-                </Text>
-              </View>
-              <Text style={{ color: colors.accent, fontSize: 18 }}>→</Text>
-            </Pressable>
-          </Link>
-
-          <View style={{ height: 1, backgroundColor: colors.border }} />
-
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}>
-            <View style={{ flex: 1, paddingRight: spacing.md }}>
-              <Text style={[typography.cardTitle, { color: colors.text }]}>
-                Biometric Lock (Face ID / Touch)
-              </Text>
-              <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                {biometricsAvailable
-                  ? 'Require device biometrics before deleting pieces'
-                  : 'Hardware biometrics not enrolled on this device'}
-              </Text>
-            </View>
-            <Switch
-              value={biometricsEnabled}
-              onValueChange={handleBiometricToggle}
-              trackColor={{ false: colors.border, true: colors.accentSoft }}
-              thumbColor={biometricsEnabled ? colors.accent : colors.surface}
-            />
-          </View>
-        </View>
 
         {(hasRole('Admin') || hasRole('Developer')) ? (
           <View
