@@ -352,7 +352,7 @@ export async function renderHoodieToPngBase64(params: {
       ctx.lineWidth = Math.max(2, px * 0.06);
       ctx.strokeText(displayText, 0, 0);
     } else {
-      if (fontDef.id === 'script-italic') {
+      if (fontDef.id === 'editorial-italic' || fontDef.id === 'pacific-cursive') {
         ctx.shadowColor = 'rgba(0,0,0,0.4)';
         ctx.shadowBlur = 8;
         ctx.shadowOffsetY = 3;

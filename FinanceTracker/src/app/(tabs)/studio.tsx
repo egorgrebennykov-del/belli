@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   GestureResponderEvent,
@@ -26,6 +26,7 @@ import {
   BRUSH_ART_MASK_SVG,
   BrushStyle,
   DrawStroke,
+  ensureStudioFontsLoaded,
   getFontDef,
   HOODIE_FONTS,
   HoodieFontId,
@@ -193,12 +194,59 @@ export default function CustomHoodieStudioScreen() {
   const [draftFontId, setDraftFontId] = useState<HoodieFontId>('street-bold');
   const [draftTextColor, setDraftTextColor] = useState<string>('#FAF7F2');
 
-  // Direct drag state on canvas
+  // Direct drag state + strict hoodie silhouette alpha mask
   const dragTargetRef = useRef<{
     type: 'image' | 'object';
     id: string;
   } | null>(null);
   const canvasBoxRef = useRef<React.ComponentRef<typeof View>>(null);
+  const hoodieMaskDataRef = useRef<Uint8ClampedArray | null>(null);
+
+  // Load Google Fonts & exact hoodie silhouette pixel mask on Web
+  useEffect(() => {
+    ensureStudioFontsLoaded();
+  }, []);
+
+  useEffect(() => {
+    if (process.env.EXPO_OS !== 'web' || typeof document === 'undefined') return;
+    const maskSrc =
+      position === 'front'
+        ? '/mockups/hoodie-front-mask.png'
+        : '/mockups/hoodie-back-mask.png';
+    const img = new window.Image();
+    img.crossOrigin = 'Anonymous';
+    img.onload = () => {
+      try {
+        const size = 200;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        if (!ctx) return;
+        // Match the 96% centered mockup alignment inside the canvas stage
+        const pad = size * 0.02;
+        ctx.drawImage(img, pad, pad, size - pad * 2, size - pad * 2);
+        hoodieMaskDataRef.current = ctx.getImageData(0, 0, size, size).data;
+      } catch {
+        hoodieMaskDataRef.current = null;
+      }
+    };
+    img.src = maskSrc;
+  }, [position]);
+
+  // Exact pixel hit-test: returns true ONLY when (xPct, yPct) is strictly on the hoodie fabric!
+  const isPointInsideHoodie = (xPct: number, yPct: number): boolean => {
+    const mask = hoodieMaskDataRef.current;
+    if (mask) {
+      const size = 200;
+      const px = Math.max(0, Math.min(size - 1, Math.round((xPct / 100) * (size - 1))));
+      const py = Math.max(0, Math.min(size - 1, Math.round((yPct / 100) * (size - 1))));
+      const alpha = mask[(py * size + px) * 4 + 3];
+      return alpha > 40;
+    }
+    // Geometric fallback before mask finishes loading
+    return xPct >= 14 && xPct <= 86 && yPct >= 10 && yPct <= 88;
+  };
 
   // Publish / Marketplace / Bag settings
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
@@ -261,12 +309,18 @@ export default function CustomHoodieStudioScreen() {
     return null;
   };
 
-  // Canvas pointer handlers for Freehand Drawing & Direct Drag-to-Move
+  // Canvas pointer handlers for Freehand Drawing & Direct Drag-to-Move (STRICTLY ON HOODIE ONLY!)
   const handleCanvasGrant = (e: GestureResponderEvent) => {
     const pt = getNormalizedPoint(e);
     if (!pt) return;
 
     if (canvasMode === 'draw') {
+      // Strictly block drawing outside the hoodie silhouette!
+      if (!isPointInsideHoodie(pt.x, pt.y)) {
+        isDrawingRef.current = true; // allow re-entering if user drags onto hoodie
+        setActiveStroke(null);
+        return;
+      }
       isDrawingRef.current = true;
       setActiveStroke({
         id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -303,8 +357,28 @@ export default function CustomHoodieStudioScreen() {
     if (!pt) return;
 
     if (canvasMode === 'draw' && isDrawingRef.current) {
+      if (!isPointInsideHoodie(pt.x, pt.y)) {
+        // Left the hoodie: finalize current stroke so nothing ever draws outside the garment!
+        setActiveStroke((current) => {
+          if (current && current.points.length > 0) {
+            setStrokes((prev) => [...prev, current]);
+          }
+          return null;
+        });
+        return;
+      }
       setActiveStroke((prev) => {
-        if (!prev) return prev;
+        if (!prev) {
+          // Re-entered the hoodie while holding pointer: start a fresh stroke inside!
+          return {
+            id: `stk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            color: brushColor,
+            width: brushWidth,
+            opacity: brushOpacity,
+            style: brushStyle,
+            points: [pt],
+          };
+        }
         const last = prev.points[prev.points.length - 1];
         if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 0.45) return prev;
         return { ...prev, points: [...prev.points, pt] };
@@ -314,6 +388,8 @@ export default function CustomHoodieStudioScreen() {
 
     const drag = dragTargetRef.current;
     if (drag) {
+      // Strictly keep dragged photos and text inside the hoodie silhouette!
+      if (!isPointInsideHoodie(pt.x, pt.y)) return;
       const rx = Math.round(pt.x);
       const ry = Math.round(pt.y);
       if (drag.type === 'object') {
@@ -385,7 +461,15 @@ export default function CustomHoodieStudioScreen() {
   const updateSelectedImage = (patch: Partial<HoodieImageLayer>) => {
     if (!selectedImageId) return;
     setImageLayers((prev) =>
-      prev.map((img) => (img.id === selectedImageId ? { ...img, ...patch } : img))
+      prev.map((img) => {
+        if (img.id !== selectedImageId) return img;
+        const nextX = patch.x ?? img.x;
+        const nextY = patch.y ?? img.y;
+        if ((patch.x !== undefined || patch.y !== undefined) && !isPointInsideHoodie(nextX, nextY)) {
+          return img;
+        }
+        return { ...img, ...patch };
+      })
     );
   };
 
@@ -430,7 +514,15 @@ export default function CustomHoodieStudioScreen() {
   const updateSelectedObject = (patch: Partial<HoodieObjectLayer>) => {
     if (!selectedObjectId) return;
     setObjects((prev) =>
-      prev.map((obj) => (obj.id === selectedObjectId ? { ...obj, ...patch } : obj))
+      prev.map((obj) => {
+        if (obj.id !== selectedObjectId) return obj;
+        const nextX = patch.x ?? obj.x;
+        const nextY = patch.y ?? obj.y;
+        if ((patch.x !== undefined || patch.y !== undefined) && !isPointInsideHoodie(nextX, nextY)) {
+          return obj;
+        }
+        return { ...obj, ...patch };
+      })
     );
   };
 
@@ -912,13 +1004,17 @@ export default function CustomHoodieStudioScreen() {
                     textAlign: 'center',
                     textShadowColor: fontDef.neon
                       ? obj.color
-                      : fontDef.id === 'script-italic'
+                      : fontDef.id === 'editorial-italic' || fontDef.id === 'pacific-cursive'
                         ? 'rgba(0,0,0,0.45)'
                         : 'transparent',
                     textShadowOffset: fontDef.neon
                       ? { width: 0, height: 0 }
                       : { width: 0, height: 2 },
-                    textShadowRadius: fontDef.neon ? 12 : fontDef.id === 'script-italic' ? 5 : 0,
+                    textShadowRadius: fontDef.neon
+                      ? 12
+                      : fontDef.id === 'editorial-italic' || fontDef.id === 'pacific-cursive'
+                        ? 5
+                        : 0,
                   },
                   process.env.EXPO_OS === 'web' && fontDef.outline
                     ? ({ WebkitTextStroke: `1.5px ${obj.color}` } as Record<string, unknown>)
@@ -1388,11 +1484,11 @@ export default function CustomHoodieStudioScreen() {
         </View>
       ) : null}
 
-      {/* TAB 3: TYPOGRAPHY (8 FONTS) & SYMBOLS */}
+      {/* TAB 3: TYPOGRAPHY (16 FONTS) & SYMBOLS */}
       {activeTab === 'text' ? (
         <View style={cardStyle}>
           <Text style={[typography.cardTitle, { color: colors.text }]}>
-            Aa Custom Typography (8 Fonts)
+            Aa Custom Typography ({HOODIE_FONTS.length} Fonts)
           </Text>
 
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>

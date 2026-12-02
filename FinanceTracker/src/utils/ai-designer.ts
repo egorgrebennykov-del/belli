@@ -3,9 +3,17 @@ export type HoodiePrintStyle = 'all-over' | 'brush-art' | 'vintage-poster' | 'mi
 
 export type HoodieFontId =
   | 'street-bold'
-  | 'modern-sans'
-  | 'script-italic'
-  | 'classic-serif'
+  | 'graffiti-tag'
+  | 'gothic-blackletter'
+  | 'brush-script'
+  | 'pacific-cursive'
+  | 'cyber-orbit'
+  | 'pixel-arcade'
+  | 'varsity-block'
+  | 'luxury-serif'
+  | 'editorial-italic'
+  | 'condensed-poster'
+  | 'hand-marker'
   | 'cyber-mono'
   | 'luxury-wide'
   | 'hollow-outline'
@@ -24,47 +32,137 @@ export interface HoodieFontDef {
   neon?: boolean;
 }
 
+export const GOOGLE_FONTS_HREF =
+  'https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Caveat:wght@700&family=Cinzel:wght@700&family=Orbitron:wght@700;900&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:ital,wght@0,700;1,700&family=Press+Start+2P&family=Rubik+Glitch&family=Sedgwick+Ave+Display&family=UnifrakturMaguntia&display=swap';
+
+export function ensureStudioFontsLoaded() {
+  if (process.env.EXPO_OS !== 'web' || typeof document === 'undefined') return;
+  if (document.getElementById('wavie-studio-google-fonts')) return;
+  const link = document.createElement('link');
+  link.id = 'wavie-studio-google-fonts';
+  link.rel = 'stylesheet';
+  link.href = GOOGLE_FONTS_HREF;
+  document.head.appendChild(link);
+}
+
 export const HOODIE_FONTS: HoodieFontDef[] = [
   {
     id: 'street-bold',
-    label: 'Street Bold',
+    label: 'Street Impact',
     sample: 'STREET',
-    fontFamily: 'Impact, "Arial Black", sans-serif',
+    fontFamily: '"Anton", Impact, sans-serif',
     fontWeight: '900',
     fontStyle: 'normal',
     letterSpacing: 2,
     uppercase: true,
   },
   {
-    id: 'modern-sans',
-    label: 'Modern Sans',
-    sample: 'Minimal',
-    fontFamily: 'system-ui, -apple-system, sans-serif',
-    fontWeight: '700',
+    id: 'graffiti-tag',
+    label: 'Graffiti Tag',
+    sample: 'Graffiti',
+    fontFamily: '"Sedgwick Ave Display", cursive',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    letterSpacing: 1,
+  },
+  {
+    id: 'gothic-blackletter',
+    label: 'Gothic Blackletter',
+    sample: 'Shadow',
+    fontFamily: '"UnifrakturMaguntia", Georgia, serif',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    letterSpacing: 1.2,
+  },
+  {
+    id: 'brush-script',
+    label: 'Brush Marker',
+    sample: 'Wild Wave',
+    fontFamily: '"Permanent Marker", cursive',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    letterSpacing: 1,
+  },
+  {
+    id: 'pacific-cursive',
+    label: 'Retro Script',
+    sample: 'Sea see you',
+    fontFamily: '"Pacifico", Georgia, cursive',
+    fontWeight: '400',
     fontStyle: 'normal',
     letterSpacing: 0.5,
   },
   {
-    id: 'script-italic',
-    label: 'Script Italic',
-    sample: 'Sea see you',
-    fontFamily: 'Georgia, "Times New Roman", serif',
-    fontWeight: '700',
-    fontStyle: 'italic',
-    letterSpacing: 0.6,
-  },
-  {
-    id: 'classic-serif',
-    label: 'Classic Serif',
-    sample: 'ATELIER',
-    fontFamily: '"Times New Roman", Georgia, serif',
+    id: 'hand-marker',
+    label: 'Handwritten',
+    sample: 'Dreamer',
+    fontFamily: '"Caveat", cursive',
     fontWeight: '700',
     fontStyle: 'normal',
-    letterSpacing: 1.4,
+    letterSpacing: 0.8,
+  },
+  {
+    id: 'condensed-poster',
+    label: 'Poster Tall',
+    sample: 'ARCHIVE 26',
+    fontFamily: '"Bebas Neue", Impact, sans-serif',
+    fontWeight: '700',
+    fontStyle: 'normal',
+    letterSpacing: 2.5,
+    uppercase: true,
+  },
+  {
+    id: 'cyber-orbit',
+    label: 'Cyber Futura',
+    sample: 'CYBER 99',
+    fontFamily: '"Orbitron", system-ui, sans-serif',
+    fontWeight: '900',
+    fontStyle: 'normal',
+    letterSpacing: 2,
+    uppercase: true,
+  },
+  {
+    id: 'pixel-arcade',
+    label: '8-Bit Pixel',
+    sample: 'ARCADE',
+    fontFamily: '"Press Start 2P", monospace',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    letterSpacing: 1,
+    uppercase: true,
+  },
+  {
+    id: 'varsity-block',
+    label: 'Glitch Punk',
+    sample: 'GLITCH',
+    fontFamily: '"Rubik Glitch", Impact, sans-serif',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    letterSpacing: 1.5,
+    uppercase: true,
+  },
+  {
+    id: 'luxury-serif',
+    label: 'Royal Cinzel',
+    sample: 'ATELIER',
+    fontFamily: '"Cinzel", Georgia, serif',
+    fontWeight: '700',
+    fontStyle: 'normal',
+    letterSpacing: 3,
+    uppercase: true,
+  },
+  {
+    id: 'editorial-italic',
+    label: 'Vogue Italic',
+    sample: 'Noir Studio',
+    fontFamily: '"Playfair Display", Georgia, serif',
+    fontWeight: '700',
+    fontStyle: 'italic',
+    letterSpacing: 0.8,
   },
   {
     id: 'cyber-mono',
-    label: 'Cyber Mono',
+    label: 'Terminal Mono',
     sample: '01//CODE',
     fontFamily: '"Courier New", monospace',
     fontWeight: '700',
@@ -73,10 +171,10 @@ export const HOODIE_FONTS: HoodieFontDef[] = [
   },
   {
     id: 'luxury-wide',
-    label: 'Luxury Wide',
+    label: 'Wide Minimal',
     sample: 'W A V I E',
-    fontFamily: 'Palatino, Georgia, serif',
-    fontWeight: '600',
+    fontFamily: '"Cinzel", Palatino, serif',
+    fontWeight: '700',
     fontStyle: 'normal',
     letterSpacing: 5,
     uppercase: true,
@@ -85,7 +183,7 @@ export const HOODIE_FONTS: HoodieFontDef[] = [
     id: 'hollow-outline',
     label: 'Hollow Outline',
     sample: 'OUTLINE',
-    fontFamily: 'Impact, "Arial Black", sans-serif',
+    fontFamily: '"Anton", Impact, sans-serif',
     fontWeight: '900',
     fontStyle: 'normal',
     letterSpacing: 2.5,
@@ -96,7 +194,7 @@ export const HOODIE_FONTS: HoodieFontDef[] = [
     id: 'neon-glow',
     label: 'Neon Glow',
     sample: 'NEON',
-    fontFamily: 'system-ui, sans-serif',
+    fontFamily: '"Orbitron", system-ui, sans-serif',
     fontWeight: '900',
     fontStyle: 'italic',
     letterSpacing: 2,
