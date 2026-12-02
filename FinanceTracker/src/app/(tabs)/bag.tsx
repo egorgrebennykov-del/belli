@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { Link } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,6 +17,7 @@ const FREE_SHIPPING_THRESHOLD = 200;
 
 export default function BagScreen() {
   const colors = useBelliColors();
+  const queryClient = useQueryClient();
   const { user, hasRole } = useAuth();
   const { bag, bagSubtotal, updateBagQuantity, clearBag, favoriteIds } = useBag();
 
@@ -133,8 +135,14 @@ export default function BagScreen() {
             primary_r: b.product.primary_r,
             primary_g: b.product.primary_g,
             primary_b: b.product.primary_b,
+            creatorId: b.product.creator_id ?? null,
+            creatorUsername: b.product.creator_username ?? null,
+            creatorName: b.product.creator_name ?? null,
+            royaltyPercent: b.product.royalty_percent ?? 0,
           })),
         }).catch(() => {});
+        queryClient.invalidateQueries({ queryKey: ['creator-wallet'] });
+        queryClient.invalidateQueries({ queryKey: ['nhost-products'] });
       }
 
       const giftNote =

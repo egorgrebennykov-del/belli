@@ -61,6 +61,12 @@ export interface BoutiqueProduct {
   artwork_scale?: number;
   selected_size?: string;
   objects_json?: HoodieObjectLayer[];
+  creator_id?: string | null;
+  creator_username?: string | null;
+  creator_name?: string | null;
+  royalty_percent?: number;
+  is_community_design?: boolean;
+  sales_count?: number;
   created_at?: string;
 }
 
@@ -268,43 +274,14 @@ function filterList(items: BoutiqueProduct[], category: string, search: string):
 }
 
 export async function fetchNhostProducts(
-  accessToken: string | undefined,
+  _accessToken: string | undefined,
   category: string = 'All',
   search: string = ''
 ): Promise<BoutiqueProduct[]> {
+  // Wavie sells exclusively user-designed / community-published hoodies (no generic stock catalog).
   const storedCustom = process.env.EXPO_OS === 'web' ? await fetchStoredHoodies() : [];
-  const filteredStored = filterList(storedCustom, category, search);
-
-  try {
-    const where: Record<string, unknown> = {};
-    if (category && category !== 'All') {
-      where.category = { _eq: category };
-    }
-    if (search.trim().length > 0) {
-      where.title = { _ilike: `%${search.trim()}%` };
-    }
-
-    const query = `
-      query GetProducts($where: products_bool_exp) {
-        products(where: $where, order_by: { created_at: desc }) {
-          ${BASIC_PRODUCT_FIELDS}
-        }
-      }
-    `;
-
-    const data = await graphqlRequest<{ products: BoutiqueProduct[] }>(
-      query,
-      { where },
-      accessToken
-    );
-    const combined = [...filteredStored, ...data.products];
-    if (combined.length > 0) {
-      return combined;
-    }
-    return [...filteredStored, ...filterList(WAVIE_HOODIES, category, search)];
-  } catch {
-    return [...filteredStored, ...filterList(WAVIE_HOODIES, category, search)];
-  }
+  const publishedCommunity = storedCustom.filter((p) => p.is_community_design !== false);
+  return filterList(publishedCommunity, category, search);
 }
 
 export async function fetchNhostProductById(

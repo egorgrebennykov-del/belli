@@ -7,10 +7,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const DATA_DIR = path.resolve(process.cwd(), 'public', 'storage', 'admin');
+const HOODIES_DIR = path.resolve(process.cwd(), 'public', 'storage', 'hoodies');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const COUPONS_FILE = path.join(DATA_DIR, 'coupons.json');
 const PRICING_FILE = path.join(DATA_DIR, 'pricing.json');
+const ROYALTIES_FILE = path.join(DATA_DIR, 'royalties.json');
 
 function ensureDir() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -197,17 +199,44 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const resource = url.searchParams.get('resource') || 'all';
 
-    const users = readJson(USERS_FILE, DEFAULT_USERS);
+    const users = readJson<Array<Record<string, unknown>>>(USERS_FILE, DEFAULT_USERS);
     const orders = readJson(ORDERS_FILE, []);
     const coupons = readNormalizedCoupons();
     const pricing = readJson<PricingInput>(PRICING_FILE, VERIFICATION_EXAMPLE_INPUT);
+    const royalties = readJson<Array<Record<string, unknown>>>(ROYALTIES_FILE, []);
 
     if (resource === 'users') return Response.json({ users });
     if (resource === 'orders') return Response.json({ orders });
     if (resource === 'coupons') return Response.json({ coupons });
     if (resource === 'pricing') return Response.json({ pricing });
+    if (resource === 'royalties') return Response.json({ royalties });
+    if (resource === 'wallet') {
+      const userId = url.searchParams.get('userId') || '';
+      const email = (url.searchParams.get('email') || '').toLowerCase();
+      const matchedUser = users.find(
+        (u) =>
+          (userId && u.id === userId) ||
+          (email && String(u.email || '').toLowerCase() === email)
+      );
+      const userPayouts = royalties.filter(
+        (r) =>
+          (userId && r.creatorId === userId) ||
+          (email && String(r.creatorEmail || '').toLowerCase() === email)
+      );
+      const computedEarned = userPayouts.reduce((sum, r) => sum + (Number(r.earnedAmount) || 0), 0);
+      const computedSold = userPayouts.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
 
-    return Response.json({ users, orders, coupons, pricing });
+      return Response.json({
+        wallet: {
+          balance: Number(matchedUser?.balance ?? computedEarned) || 0,
+          totalEarned: Number(matchedUser?.totalEarned ?? computedEarned) || 0,
+          designsSold: Number(matchedUser?.designsSold ?? computedSold) || 0,
+          payouts: userPayouts,
+        },
+      });
+    }
+
+    return Response.json({ users, orders, coupons, pricing, royalties });
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : 'Privileged GET error' },
@@ -294,6 +323,86 @@ export async function POST(request: Request) {
       if (body.couponId || body.couponCode) {
         redeemCouponInStorage(body.couponId, body.couponCode, body.userId);
       }
+
+      // Credit creator royalties for every community-designed hoodie in this order
+      const orderItems = Array.isArray(body.items) ? body.items : [];
+      const royalties = readJson<Array<Record<string, unknown>>>(ROYALTIES_FILE, []);
+      const users = readJson<Array<Record<string, unknown>>>(USERS_FILE, DEFAULT_USERS);
+      let usersChanged = false;
+      let royaltiesChanged = false;
+
+      for (const item of orderItems) {
+        const creatorId = item.creatorId ? String(item.creatorId) : null;
+        const royaltyPercent = Number(item.royaltyPercent) || 0;
+        if (!creatorId || royaltyPercent <= 0) continue;
+
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        const saleAmount = Number((Number(item.price) * qty).toFixed(2));
+        const earnedAmount = Number(((saleAmount * royaltyPercent) / 100).toFixed(2));
+        if (earnedAmount <= 0) continue;
+
+        const payout = {
+          id: `roy-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          orderId: newOrder.id,
+          hoodieId: String(item.id || ''),
+          hoodieTitle: String(item.title || 'Custom Hoodie'),
+          buyerName: newOrder.customerName,
+          creatorId,
+          creatorUsername: String(item.creatorUsername || 'creator'),
+          creatorEmail: String(item.creatorEmail || ''),
+          quantity: qty,
+          saleAmount,
+          royaltyPercent,
+          earnedAmount,
+          createdAt: new Date().toISOString(),
+        };
+        royalties.unshift(payout);
+        royaltiesChanged = true;
+
+        // Credit creator balance in users.json (create record if user registered via Nhost)
+        const idx = users.findIndex((u) => u.id === creatorId);
+        if (idx >= 0) {
+          users[idx] = {
+            ...users[idx],
+            balance: Number(((Number(users[idx].balance) || 0) + earnedAmount).toFixed(2)),
+            totalEarned: Number(((Number(users[idx].totalEarned) || 0) + earnedAmount).toFixed(2)),
+            designsSold: (Number(users[idx].designsSold) || 0) + qty,
+          };
+          usersChanged = true;
+        } else {
+          users.unshift({
+            id: creatorId,
+            firstName: String(item.creatorName || item.creatorUsername || 'Creator'),
+            lastName: '',
+            username: String(item.creatorUsername || 'creator'),
+            email: String(item.creatorEmail || `${creatorId}@wavie.store`),
+            status: 'user',
+            roles: ['User'],
+            balance: earnedAmount,
+            totalEarned: earnedAmount,
+            designsSold: qty,
+            createdAt: new Date().toISOString(),
+          });
+          usersChanged = true;
+        }
+
+        // Increment sales_count in the hoodie's metadata.json
+        if (item.id && String(item.id).startsWith('custom-')) {
+          const metaPath = path.join(HOODIES_DIR, String(item.id), 'metadata.json');
+          if (fs.existsSync(metaPath)) {
+            try {
+              const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+              meta.sales_count = (Number(meta.sales_count) || 0) + qty;
+              fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
+            } catch {
+              // skip metadata update failure
+            }
+          }
+        }
+      }
+
+      if (royaltiesChanged) writeJson(ROYALTIES_FILE, royalties);
+      if (usersChanged) writeJson(USERS_FILE, users);
 
       return Response.json({ order: newOrder, orders: nextOrders }, { status: 201 });
     }

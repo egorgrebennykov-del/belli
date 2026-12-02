@@ -91,6 +91,11 @@ export async function POST(request: Request) {
       hoodieImageBase64?: string;
       artworkBase64?: string;
       artworkUrl?: string | null;
+      creator_id?: string | null;
+      creator_username?: string | null;
+      creator_name?: string | null;
+      royalty_percent?: number;
+      is_community_design?: boolean;
     };
 
     const designId = `custom-${Date.now()}`;
@@ -159,6 +164,12 @@ export async function POST(request: Request) {
       artwork_scale: body.artwork_scale,
       selected_size: body.selected_size,
       objects_json: body.objects_json ?? [],
+      creator_id: body.creator_id ?? null,
+      creator_username: body.creator_username ?? 'community',
+      creator_name: body.creator_name ?? 'Wavie Creator',
+      royalty_percent: Math.max(5, Math.min(35, Number(body.royalty_percent) || 15)),
+      is_community_design: body.is_community_design !== false,
+      sales_count: 0,
       created_at: new Date().toISOString(),
     };
 

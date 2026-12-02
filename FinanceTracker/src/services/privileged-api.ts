@@ -11,7 +11,33 @@ export interface PanelUser {
   email: string;
   status: UserStatus;
   roles: UserRole[];
+  balance?: number;
+  totalEarned?: number;
+  designsSold?: number;
   createdAt: string;
+}
+
+export interface RoyaltyPayout {
+  id: string;
+  orderId: string;
+  hoodieId: string;
+  hoodieTitle: string;
+  buyerName: string;
+  creatorId: string;
+  creatorUsername: string;
+  creatorEmail?: string;
+  quantity: number;
+  saleAmount: number;
+  royaltyPercent: number;
+  earnedAmount: number;
+  createdAt: string;
+}
+
+export interface CreatorWallet {
+  balance: number;
+  totalEarned: number;
+  designsSold: number;
+  payouts: RoyaltyPayout[];
 }
 
 export interface PanelOrderItem {
@@ -25,6 +51,10 @@ export interface PanelOrderItem {
   primary_r?: number;
   primary_g?: number;
   primary_b?: number;
+  creatorId?: string | null;
+  creatorUsername?: string | null;
+  creatorName?: string | null;
+  royaltyPercent?: number;
 }
 
 export type OrderStatus = 'Pending' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
@@ -208,4 +238,19 @@ export async function savePricingConfig(pricing: PricingInput): Promise<PricingI
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || 'Could not save pricing config');
   return data.pricing as PricingInput;
+}
+
+export async function fetchCreatorWallet(
+  userId?: string | null,
+  email?: string | null
+): Promise<CreatorWallet> {
+  const params = new URLSearchParams({ resource: 'wallet' });
+  if (userId) params.set('userId', userId);
+  if (email) params.set('email', email);
+  const res = await fetch(`/api/privileged/panel?${params.toString()}`, { cache: 'no-store' });
+  if (!res.ok) {
+    return { balance: 0, totalEarned: 0, designsSold: 0, payouts: [] };
+  }
+  const data = (await res.json()) as { wallet?: CreatorWallet };
+  return data.wallet ?? { balance: 0, totalEarned: 0, designsSold: 0, payouts: [] };
 }

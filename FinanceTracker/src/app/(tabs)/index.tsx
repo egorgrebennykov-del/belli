@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliStateView } from '@/components/belli-ui';
@@ -22,6 +22,7 @@ import { radius, spacing, typography, useBelliColors } from '@/theme';
 
 export default function BoutiqueScreen() {
   const colors = useBelliColors();
+  const router = useRouter();
   const { accessToken } = useAuth();
   const { favoriteIds, toggleFavorite } = useBag();
 
@@ -63,20 +64,19 @@ export default function BoutiqueScreen() {
             contentFit="contain"
           />
 
-          <Link href="/product/manage" asChild>
-            <Pressable
-              style={({ pressed }) => ({
-                backgroundColor: colors.accent,
-                paddingHorizontal: spacing.md,
-                paddingVertical: spacing.sm,
-                borderRadius: radius.pill,
-                opacity: pressed ? 0.85 : 1,
-              })}>
-              <Text style={[typography.caption, { color: colors.onAccent, fontWeight: '700' }]}>
-                + Add Hoodie
-              </Text>
-            </Pressable>
-          </Link>
+          <Pressable
+            onPress={() => router.push('/(tabs)/studio')}
+            style={({ pressed }) => ({
+              backgroundColor: colors.accent,
+              paddingHorizontal: spacing.md,
+              paddingVertical: spacing.sm,
+              borderRadius: radius.pill,
+              opacity: pressed ? 0.85 : 1,
+            })}>
+            <Text style={[typography.caption, { color: colors.onAccent, fontWeight: '700' }]}>
+              ✦ Design & Earn
+            </Text>
+          </Pressable>
         </View>
 
         <View
@@ -179,37 +179,66 @@ export default function BoutiqueScreen() {
             />
           }
           ListHeaderComponent={
-            selectedCategory !== 'All' ? (
-              <Link
-                href={{
-                  pathname: '/collection/[slug]',
-                  params: { slug: selectedCategory },
-                }}
-                asChild>
-                <Pressable
-                  style={{
-                    backgroundColor: colors.accentTint,
-                    borderRadius: radius.lg,
-                    borderCurve: 'continuous',
-                    borderWidth: 1,
-                    borderColor: colors.borderStrong,
-                    padding: spacing.md,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}>
-                  <View style={{ gap: 2 }}>
-                    <Text style={[typography.micro, { color: colors.accent }]}>
-                      ✦ EDITORIAL SPOTLIGHT
-                    </Text>
-                    <Text style={[typography.cardTitle, { color: colors.text }]}>
-                      Open {selectedCategory} Lookbook
-                    </Text>
-                  </View>
-                  <Text style={{ color: colors.accent, fontSize: 18, fontWeight: '700' }}>→</Text>
-                </Pressable>
-              </Link>
-            ) : undefined
+            <View style={{ gap: spacing.sm }}>
+              <Pressable
+                onPress={() => router.push('/(tabs)/studio')}
+                style={{
+                  backgroundColor: colors.surface,
+                  borderRadius: radius.lg,
+                  borderWidth: 1,
+                  borderColor: colors.gold,
+                  padding: spacing.md,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: spacing.sm,
+                }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[typography.micro, { color: colors.gold }]}>
+                    ✦ 100% CREATOR-DESIGNED HOODIE MARKETPLACE
+                  </Text>
+                  <Text style={[typography.cardTitle, { color: colors.text }]}>
+                    Design Your Own or Shop Community Drops
+                  </Text>
+                  <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                    Publish your custom hoodie in Studio and earn 10–25% royalty straight to your
+                    account on every sale.
+                  </Text>
+                </View>
+                <Text style={{ color: colors.gold, fontSize: 20, fontWeight: '700' }}>→</Text>
+              </Pressable>
+              {selectedCategory !== 'All' ? (
+                <Link
+                  href={{
+                    pathname: '/collection/[slug]',
+                    params: { slug: selectedCategory },
+                  }}
+                  asChild>
+                  <Pressable
+                    style={{
+                      backgroundColor: colors.accentTint,
+                      borderRadius: radius.lg,
+                      borderCurve: 'continuous',
+                      borderWidth: 1,
+                      borderColor: colors.borderStrong,
+                      padding: spacing.md,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}>
+                    <View style={{ gap: 2 }}>
+                      <Text style={[typography.micro, { color: colors.accent }]}>
+                        ✦ EDITORIAL SPOTLIGHT
+                      </Text>
+                      <Text style={[typography.cardTitle, { color: colors.text }]}>
+                        Open {selectedCategory} Lookbook
+                      </Text>
+                    </View>
+                    <Text style={{ color: colors.accent, fontSize: 18, fontWeight: '700' }}>→</Text>
+                  </Pressable>
+                </Link>
+              ) : null}
+            </View>
           }
           renderItem={({ item }) => (
             <ProductCard
@@ -221,13 +250,10 @@ export default function BoutiqueScreen() {
           ListEmptyComponent={
             <BelliStateView
               mode="empty"
-              title="No pieces found"
-              message="Add a new garment or run nhost_schema.sql in your Nhost SQL Editor."
-              actionLabel="Reset Filters"
-              onAction={() => {
-                setSearchQuery('');
-                setSelectedCategory('All');
-              }}
+              title="No community hoodies published yet"
+              message="Every hoodie on Wavie is designed by you or the community. Open Custom Studio to create and publish the first drop and earn royalties!"
+              actionLabel="Open Hoodie Studio"
+              onAction={() => router.push('/(tabs)/studio')}
             />
           }
         />

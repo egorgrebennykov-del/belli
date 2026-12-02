@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { Href, useRouter } from 'expo-router';
@@ -9,6 +10,7 @@ import { BelliButton } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
 import { ALL_USER_ROLES, UserRole } from '@/services/nhost';
+import { fetchCreatorWallet } from '@/services/privileged-api';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 
 function getRoleBadgeColor(role: UserRole, colors: ReturnType<typeof useBelliColors>) {
@@ -38,6 +40,12 @@ export default function ProfileScreen() {
   } = useAuth();
   const { favoriteIds, bagCount } = useBag();
   const [updatingPhoto, setUpdatingPhoto] = useState(false);
+
+  const { data: wallet } = useQuery({
+    queryKey: ['creator-wallet', user?.id, user?.email],
+    queryFn: () => fetchCreatorWallet(user?.id, user?.email),
+    enabled: Boolean(isAuthenticated && user),
+  });
 
   if (!isAuthenticated) {
     return (
@@ -237,6 +245,78 @@ export default function ProfileScreen() {
             <Text style={[typography.screenTitle, { color: colors.accent }]}>{bagCount}</Text>
             <Text style={[typography.caption, { color: colors.textSecondary }]}>In Bag</Text>
           </View>
+        </View>
+
+        {/* Creator Royalties & Account Balance Card */}
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderRadius: radius.lg,
+            borderWidth: 1,
+            borderColor: colors.gold,
+            padding: spacing.md,
+            gap: spacing.sm,
+          }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View>
+              <Text style={[typography.micro, { color: colors.gold }]}>✦ CREATOR ACCOUNT BALANCE</Text>
+              <Text style={[typography.screenTitle, { color: colors.text }]}>
+                {(wallet?.balance ?? 0).toFixed(2)} €
+              </Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={[typography.caption, { color: colors.success, fontWeight: '700' }]}>
+                {wallet?.designsSold ?? 0} hoodies sold
+              </Text>
+              <Text style={[typography.micro, { color: colors.textSecondary }]}>
+                Total earned: {(wallet?.totalEarned ?? 0).toFixed(2)} €
+              </Text>
+            </View>
+          </View>
+
+          <Text style={[typography.caption, { color: colors.textSecondary }]}>
+            Publish your custom hoodie designs in Studio — every time someone buys your design, your
+            royalty percentage is credited automatically to this balance.
+          </Text>
+
+          {wallet && wallet.payouts.length > 0 ? (
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: colors.border,
+                paddingTop: spacing.xs,
+                gap: 6,
+              }}>
+              <Text style={[typography.micro, { color: colors.textMuted }]}>RECENT ROYALTY PAYOUTS</Text>
+              {wallet.payouts.slice(0, 5).map((p) => (
+                <View
+                  key={p.id}
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}>
+                  <View style={{ flex: 1 }}>
+                    <Text numberOfLines={1} style={[typography.caption, { color: colors.text, fontWeight: '600' }]}>
+                      {p.hoodieTitle} ({p.quantity}×)
+                    </Text>
+                    <Text style={[typography.micro, { color: colors.textSecondary }]}>
+                      Buyer: {p.buyerName} · {p.royaltyPercent}% royalty
+                    </Text>
+                  </View>
+                  <Text style={[typography.caption, { color: colors.success, fontWeight: '700' }]}>
+                    +{Number(p.earnedAmount).toFixed(2)} €
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          <BelliButton
+            title="✦ Design & Publish Hoodie to Earn"
+            variant="secondary"
+            onPress={() => router.push('/(tabs)/studio')}
+          />
         </View>
 
         {isPrivileged ? (

@@ -74,7 +74,24 @@ export function ProductCard({
               {isFavorite ? '♥' : '♡'}
             </Text>
           </Pressable>
-          {product.featured ? (
+          {product.royalty_percent ? (
+            <View
+              style={{
+                position: 'absolute',
+                bottom: spacing.sm,
+                left: spacing.sm,
+                backgroundColor: colors.warningTint,
+                borderRadius: radius.pill,
+                borderWidth: 1,
+                borderColor: colors.gold,
+                paddingHorizontal: spacing.sm,
+                paddingVertical: 3,
+              }}>
+              <Text style={[typography.micro, { color: colors.gold }]}>
+                ✦ {product.royalty_percent}% Creator Royalty
+              </Text>
+            </View>
+          ) : product.featured ? (
             <View
               style={{
                 position: 'absolute',
@@ -85,14 +102,14 @@ export function ProductCard({
                 paddingHorizontal: spacing.sm,
                 paddingVertical: 3,
               }}>
-              <Text style={[typography.micro, { color: colors.accent }]}>✦ Wavie Drop</Text>
+              <Text style={[typography.micro, { color: colors.accent }]}>✦ Community Drop</Text>
             </View>
           ) : null}
         </View>
 
         <View style={{ padding: spacing.sm + 4, gap: spacing.xs }}>
           <Text numberOfLines={1} style={[typography.micro, { color: colors.textMuted }]}>
-            {product.brand}
+            {product.creator_username ? `by @${product.creator_username}` : product.brand}
           </Text>
           <Text
             numberOfLines={2}
@@ -107,10 +124,10 @@ export function ProductCard({
               marginTop: 2,
             }}>
             <Text style={[typography.price, { color: colors.accent }]}>
-              ${Number(product.price).toFixed(2)}
+              {Number(product.price).toFixed(2)} €
             </Text>
             <Text style={[typography.caption, { color: colors.textSecondary }]}>
-              ★ {Number(product.rating).toFixed(1)}
+              {product.sales_count ? `${product.sales_count} sold` : `★ ${Number(product.rating).toFixed(1)}`}
             </Text>
           </View>
         </View>

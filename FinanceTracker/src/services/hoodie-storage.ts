@@ -27,6 +27,11 @@ export interface SaveCustomHoodiePayload {
   hoodieImageBase64?: string;
   artworkBase64?: string;
   artworkUrl?: string | null;
+  creator_id?: string | null;
+  creator_username?: string | null;
+  creator_name?: string | null;
+  royalty_percent?: number;
+  is_community_design?: boolean;
 }
 
 export async function saveHoodieToProjectStorage(

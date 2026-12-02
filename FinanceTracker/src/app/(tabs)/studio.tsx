@@ -127,8 +127,13 @@ export default function CustomHoodieStudioScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const { addToBag } = useBag();
+
+  // Creator Marketplace pricing & royalty settings
+  const [retailPrice, setRetailPrice] = useState<string>('35');
+  const [royaltyPercent, setRoyaltyPercent] = useState<number>(15);
+  const [publishNotice, setPublishNotice] = useState<string | null>(null);
 
   // Solid & Gradient hoodie colors
   const [colorMode, setColorMode] = useState<'solid' | 'gradient'>('solid');
@@ -498,7 +503,12 @@ export default function CustomHoodieStudioScreen() {
   };
 
   const syncMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (mode: 'bag' | 'publish') => {
+      const parsedPrice = Math.max(15, Number(retailPrice.replace(',', '.')) || 35);
+      if (mode === 'publish' && !user) {
+        throw new Error('Sign in to publish your hoodie design and earn royalties on your account.');
+      }
+
       const pRgb = hexToRgb(customHex);
       const sRgb = colorMode === 'gradient' ? hexToRgb(gradientEndHex) : null;
 
@@ -523,14 +533,18 @@ export default function CustomHoodieStudioScreen() {
           ? `Gradient ${customHex} RGB(${pRgb.r},${pRgb.g},${pRgb.b}) → ${gradientEndHex} RGB(${sRgb?.r},${sRgb?.g},${sRgb?.b}) at ${gradientAngle}°`
           : `Solid ${customHex} RGB(${pRgb.r},${pRgb.g},${pRgb.b})`;
 
-      const description = `Custom Wavie Hoodie (${selectedSize}, ${position} print, pattern: ${pattern}). ${colorSummary}. ${objects.length} custom layer(s).`;
+      const creatorUsername = user?.email?.split('@')[0] || user?.displayName || 'creator';
+      const description =
+        mode === 'publish'
+          ? `Community Creator Hoodie by @${creatorUsername} (${royaltyPercent}% creator royalty). ${selectedSize}, ${position} print, pattern: ${pattern}. ${colorSummary}.`
+          : `Personal Custom Hoodie (${selectedSize}, ${position} print, pattern: ${pattern}). ${colorSummary}. ${objects.length} custom layer(s).`;
 
       // 2. Save hoodie PNG + artwork PNG + metadata.json in public/storage/hoodies/<id>/
       const saved = await saveHoodieToProjectStorage({
         title: title.trim() || 'Custom Wavie Hoodie',
-        brand: 'Wavie Custom Studio',
+        brand: mode === 'publish' ? `by @${creatorUsername}` : 'My Personal Custom',
         category: 'Graphic',
-        price: 115,
+        price: parsedPrice,
         description,
         color_mode: colorMode,
         primary_hex: customHex,
@@ -552,6 +566,11 @@ export default function CustomHoodieStudioScreen() {
         hoodieImageBase64,
         artworkBase64: artBase64,
         artworkUrl: artBase64 ? undefined : artUrl,
+        creator_id: user?.id ?? null,
+        creator_username: creatorUsername,
+        creator_name: user?.displayName ?? 'Wavie Creator',
+        royalty_percent: mode === 'publish' ? royaltyPercent : 0,
+        is_community_design: mode === 'publish',
       });
 
       // 3. Also persist full RGB + design metadata into Nhost Postgres if signed in
@@ -586,19 +605,32 @@ export default function CustomHoodieStudioScreen() {
         }).catch(() => {});
       }
 
-      return saved;
+      return { ...saved, mode };
     },
-    onSuccess: ({ product, storageFolder }) => {
-      addToBag(product, selectedSize);
+    onSuccess: ({ product, mode }) => {
       queryClient.invalidateQueries({ queryKey: ['nhost-products'] });
-      Alert.alert(
-        'Saved to Storage & Bag ✦',
-        `"${product.title}" was saved in ${storageFolder} and added to your bag!`,
-        [
-          { text: 'View in Bag', onPress: () => router.push('/(tabs)/bag') },
-          { text: 'View Store', onPress: () => router.push('/(tabs)') },
-        ]
-      );
+      if (mode === 'bag') {
+        addToBag(product, selectedSize);
+        setPublishNotice(`"${product.title}" saved and added to your bag!`);
+        if (process.env.EXPO_OS !== 'web') {
+          Alert.alert('Added to Bag ✦', `"${product.title}" was saved and added to your bag.`, [
+            { text: 'View Bag', onPress: () => router.push('/(tabs)/bag') },
+            { text: 'Stay Here', style: 'cancel' },
+          ]);
+        }
+      } else {
+        const earnedEach = ((Number(product.price) * royaltyPercent) / 100).toFixed(2);
+        setPublishNotice(
+          `Published "${product.title}" to Marketplace! You earn +${earnedEach} € (${royaltyPercent}%) on every sale.`
+        );
+        if (process.env.EXPO_OS !== 'web') {
+          Alert.alert(
+            'Published to Wavie Store ✦',
+            `"${product.title}" is now live! You will earn +${earnedEach} € (${royaltyPercent}%) per sale.`,
+            [{ text: 'View Store', onPress: () => router.push('/(tabs)') }]
+          );
+        }
+      }
     },
     onError: (err) => {
       setSyncError(err instanceof Error ? err.message : 'Failed to save custom hoodie.');
@@ -1867,14 +1899,120 @@ export default function CustomHoodieStudioScreen() {
             onChangeText={setTitle}
           />
 
-          <BelliButton
-            title="Save Custom Hoodie & Add to Bag ($115)"
-            loading={syncMutation.isPending}
-            onPress={() => {
-              setSyncError(null);
-              syncMutation.mutate();
-            }}
-          />
+          {/* Creator Marketplace Pricing & Royalty Card */}
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderRadius: radius.lg,
+              borderWidth: 1,
+              borderColor: colors.border,
+              padding: spacing.md,
+              gap: spacing.sm,
+            }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={[typography.cardTitle, { color: colors.text }]}>
+                ✦ Sell Your Design & Earn Royalties
+              </Text>
+              <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                +{(((Number(retailPrice.replace(',', '.')) || 35) * royaltyPercent) / 100).toFixed(2)} € / sale
+              </Text>
+            </View>
+            <Text style={[typography.caption, { color: colors.textSecondary }]}>
+              Order this hoodie just for yourself, or publish it to the Wavie Marketplace so anyone
+              can buy your design and royalties go straight to your account balance.
+            </Text>
+
+            <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' }}>
+              <View style={{ flex: 1 }}>
+                <BelliInput
+                  label="Retail Price (€)"
+                  placeholder="35"
+                  keyboardType="decimal-pad"
+                  value={retailPrice}
+                  onChangeText={setRetailPrice}
+                />
+              </View>
+              <View style={{ flex: 2, gap: 6 }}>
+                <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                  Creator Royalty %
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {[10, 15, 20, 25].map((pct) => {
+                    const active = royaltyPercent === pct;
+                    return (
+                      <Pressable
+                        key={pct}
+                        onPress={() => setRoyaltyPercent(pct)}
+                        style={{
+                          flex: 1,
+                          minHeight: 44,
+                          borderRadius: radius.md,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: active ? colors.warningTint : colors.surfaceElevated,
+                          borderWidth: 1,
+                          borderColor: active ? colors.gold : colors.border,
+                        }}>
+                        <Text
+                          style={[
+                            typography.caption,
+                            { color: active ? colors.gold : colors.textSecondary, fontWeight: '700' },
+                          ]}>
+                          {pct}%
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {publishNotice ? (
+            <View
+              style={{
+                backgroundColor: colors.accentTint,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: colors.accent,
+                padding: spacing.sm + 4,
+                gap: 6,
+              }}>
+              <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                ✦ {publishNotice}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: spacing.md }}>
+                <Pressable onPress={() => router.push('/(tabs)')}>
+                  <Text style={[typography.micro, { color: colors.gold }]}>OPEN MARKETPLACE →</Text>
+                </Pressable>
+                <Pressable onPress={() => router.push('/(tabs)/bag')}>
+                  <Text style={[typography.micro, { color: colors.text }]}>OPEN BAG →</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={{ gap: spacing.xs }}>
+            <BelliButton
+              title={`Publish to Store & Earn ${royaltyPercent}% (€${(Number(retailPrice.replace(',', '.')) || 35).toFixed(2)})`}
+              loading={syncMutation.isPending}
+              onPress={() => {
+                setSyncError(null);
+                setPublishNotice(null);
+                syncMutation.mutate('publish');
+              }}
+            />
+            <BelliButton
+              title={`Order for Myself — Add to Bag (€${(Number(retailPrice.replace(',', '.')) || 35).toFixed(2)})`}
+              variant="secondary"
+              loading={syncMutation.isPending}
+              onPress={() => {
+                setSyncError(null);
+                setPublishNotice(null);
+                syncMutation.mutate('bag');
+              }}
+            />
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
