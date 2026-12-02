@@ -25,10 +25,18 @@ import {
   fetchPrivilegedDashboard,
   OrderStatus,
   PanelUser,
+  togglePromoCoupon,
   updateOrderStatusByAdmin,
   updateUserStatusAndRoles,
 } from '@/services/privileged-api';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
+import {
+  CouponApplyScope,
+  CouponType,
+  CouponUsageType,
+  formatCouponSummary,
+  generateCouponCode,
+} from '@/utils/coupons';
 
 type PanelTab = 'users' | 'privileged' | 'products' | 'orders' | 'coupons';
 
@@ -58,9 +66,21 @@ export default function PrivilegedPanelScreen() {
   const [newStatus, setNewStatus] = useState<'user' | 'privileged'>('privileged');
   const [newRoles, setNewRoles] = useState<UserRole[]>(['VIP']);
 
-  // Create coupon form state
+  // Flexible Al-Warda Coupon Builder state
+  const [couponAudience, setCouponAudience] = useState<'public' | 'personalized'>('public');
+  const [selectedTargetUserIds, setSelectedTargetUserIds] = useState<string[]>([]);
   const [couponCode, setCouponCode] = useState('');
+  const [couponName, setCouponName] = useState('');
+  const [couponType, setCouponType] = useState<CouponType>('percent');
   const [couponDiscount, setCouponDiscount] = useState('20');
+  const [couponFixedAmount, setCouponFixedAmount] = useState('25');
+  const [couponGiftName, setCouponGiftName] = useState('Wavie Heavyweight Tote Bag');
+  const [couponApplyScope, setCouponApplyScope] = useState<CouponApplyScope>('without_shipping');
+  const [couponMinAmount, setCouponMinAmount] = useState('');
+  const [couponMaxAmount, setCouponMaxAmount] = useState('');
+  const [couponDays, setCouponDays] = useState('30');
+  const [couponUsageType, setCouponUsageType] = useState<CouponUsageType>('unlimited');
+  const [couponMaxUses, setCouponMaxUses] = useState('10');
 
   const {
     data: dashboard,
@@ -116,17 +136,97 @@ export default function PrivilegedPanelScreen() {
   });
 
   const createCouponMut = useMutation({
-    mutationFn: () => createPromoCoupon(couponCode, Number(couponDiscount) || 15),
+    mutationFn: () => {
+      const cleanCode = couponCode.trim().toUpperCase();
+      if (!cleanCode) {
+        throw new Error('Enter a coupon code or tap Generate.');
+      }
+      if (couponAudience === 'personalized' && selectedTargetUserIds.length === 0) {
+        throw new Error('Select at least one target user for a personalized coupon.');
+      }
+
+      const now = new Date();
+      const days = Number(couponDays);
+      const endsAt =
+        !Number.isNaN(days) && days > 0
+          ? new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString()
+          : null;
+
+      const maxUses =
+        couponUsageType === 'single'
+          ? 1
+          : couponUsageType === 'limited'
+            ? Math.max(1, Number(couponMaxUses) || 1)
+            : null;
+
+      return createPromoCoupon({
+        code: cleanCode,
+        name:
+          couponName.trim() ||
+          (couponType === 'free_shipping'
+            ? 'Free Shipping'
+            : couponType === 'gift'
+              ? couponGiftName.trim() || 'Wavie Bonus Gift'
+              : ''),
+        startsAt: now.toISOString(),
+        endsAt,
+        couponAction: {
+          type: couponType,
+          applyScope:
+            couponType === 'percent' || couponType === 'fixed'
+              ? couponApplyScope
+              : 'without_shipping',
+          applyToShipping:
+            (couponType === 'percent' || couponType === 'fixed') &&
+            couponApplyScope === 'with_shipping',
+          percent: couponType === 'percent' ? Number(couponDiscount) || 10 : undefined,
+          amount: couponType === 'fixed' ? Number(couponFixedAmount) || 10 : undefined,
+          minAmount: couponMinAmount.trim() !== '' ? Number(couponMinAmount) : undefined,
+          maxAmount:
+            (couponType === 'percent' || couponType === 'fixed') && couponMaxAmount.trim() !== ''
+              ? Number(couponMaxAmount)
+              : undefined,
+          usageType: couponUsageType,
+          maxUses,
+          usedCount: 0,
+          usedByUsers: [],
+          gift:
+            couponType === 'gift'
+              ? { name: couponGiftName.trim() || 'Wavie Bonus Gift' }
+              : undefined,
+          target: {
+            applyToAll: couponAudience === 'public',
+            userIds: couponAudience === 'personalized' ? selectedTargetUserIds : [],
+          },
+        },
+      });
+    },
     onSuccess: () => {
       setCouponCode('');
+      setCouponName('');
+      setCouponMinAmount('');
+      setCouponMaxAmount('');
+      setSelectedTargetUserIds([]);
       queryClient.invalidateQueries({ queryKey: ['privileged-dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['wavie-coupons'] });
     },
-    onError: (err) => Alert.alert('Error', err instanceof Error ? err.message : 'Failed'),
+    onError: (err) => Alert.alert('Coupon Error', err instanceof Error ? err.message : 'Failed'),
+  });
+
+  const toggleCouponMut = useMutation({
+    mutationFn: (id: string) => togglePromoCoupon(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['privileged-dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['wavie-coupons'] });
+    },
   });
 
   const deleteCouponMut = useMutation({
     mutationFn: (id: string) => deletePromoCoupon(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['privileged-dashboard'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['privileged-dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['wavie-coupons'] });
+    },
   });
 
   const users = dashboard?.users ?? [];
@@ -729,7 +829,7 @@ export default function PrivilegedPanelScreen() {
               )
             ) : null}
 
-            {/* TAB 5: COUPONS */}
+            {/* TAB 5: FLEXIBLE COUPONS (Al-Warda Engine) */}
             {activeTab === 'coupons' ? (
               <>
                 <View
@@ -742,68 +842,488 @@ export default function PrivilegedPanelScreen() {
                     gap: spacing.sm,
                   }}>
                   <Text style={[typography.sectionTitle, { color: colors.text }]}>
-                    + Create Promo Coupon
+                    + Flexible Coupon Builder
                   </Text>
+
+                  {/* Audience Toggle: Public vs Personalized */}
                   <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                    {(
+                      [
+                        { id: 'public', label: 'Public (All Users)' },
+                        { id: 'personalized', label: 'Personalized (Selected)' },
+                      ] as const
+                    ).map((aud) => {
+                      const active = couponAudience === aud.id;
+                      return (
+                        <Pressable
+                          key={aud.id}
+                          onPress={() => setCouponAudience(aud.id)}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 8,
+                            borderRadius: radius.pill,
+                            alignItems: 'center',
+                            backgroundColor: active ? colors.accent : colors.surfaceElevated,
+                            borderWidth: 1,
+                            borderColor: active ? colors.accent : colors.border,
+                          }}>
+                          <Text
+                            style={[
+                              typography.caption,
+                              {
+                                color: active ? colors.onAccent : colors.textSecondary,
+                                fontWeight: '700',
+                              },
+                            ]}>
+                            {aud.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  {/* Target User Picker (when Personalized) */}
+                  {couponAudience === 'personalized' ? (
+                    <View
+                      style={{
+                        backgroundColor: colors.surfaceElevated,
+                        borderRadius: radius.md,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        padding: spacing.sm,
+                        gap: 6,
+                      }}>
+                      <Text style={[typography.micro, { color: colors.gold }]}>
+                        SELECT TARGET ACCOUNTS ({selectedTargetUserIds.length} SELECTED)
+                      </Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                        {users.map((u) => {
+                          const picked = selectedTargetUserIds.includes(u.id);
+                          return (
+                            <Pressable
+                              key={u.id}
+                              onPress={() =>
+                                setSelectedTargetUserIds((prev) =>
+                                  prev.includes(u.id)
+                                    ? prev.filter((id) => id !== u.id)
+                                    : [...prev, u.id]
+                                )
+                              }
+                              style={{
+                                paddingHorizontal: 10,
+                                paddingVertical: 5,
+                                borderRadius: radius.pill,
+                                backgroundColor: picked ? colors.accentTint : colors.surface,
+                                borderWidth: 1,
+                                borderColor: picked ? colors.accent : colors.border,
+                              }}>
+                              <Text
+                                style={[
+                                  typography.caption,
+                                  {
+                                    color: picked ? colors.accent : colors.textSecondary,
+                                    fontWeight: picked ? '700' : '500',
+                                  },
+                                ]}>
+                                {picked ? '✓ ' : ''}@{u.username}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {/* Code + Auto-Generate + Campaign Name */}
+                  <View style={{ flexDirection: 'row', gap: spacing.xs, alignItems: 'flex-end' }}>
                     <View style={{ flex: 2 }}>
                       <BelliInput
-                        label="Code"
+                        label="Coupon Code"
                         placeholder="WAVIE30"
                         autoCapitalize="characters"
                         value={couponCode}
                         onChangeText={setCouponCode}
                       />
                     </View>
+                    <Pressable
+                      onPress={() => setCouponCode(generateCouponCode('WAVIE'))}
+                      style={{
+                        minHeight: 48,
+                        paddingHorizontal: spacing.md,
+                        borderRadius: radius.md,
+                        backgroundColor: colors.accentTint,
+                        borderWidth: 1,
+                        borderColor: colors.accent,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}>
+                      <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                        🎲 Random
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  <BelliInput
+                    label="Campaign Name (optional)"
+                    placeholder="Winter Drop VIP Bonus"
+                    value={couponName}
+                    onChangeText={setCouponName}
+                  />
+
+                  {/* Coupon Action Type */}
+                  <View style={{ gap: 6 }}>
+                    <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                      Discount Type
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {(
+                        [
+                          { id: 'percent', label: '% Percent' },
+                          { id: 'fixed', label: '$ Fixed' },
+                          { id: 'free_shipping', label: 'Free Shipping' },
+                          { id: 'gift', label: '🎁 Free Gift' },
+                        ] as { id: CouponType; label: string }[]
+                      ).map((t) => {
+                        const active = couponType === t.id;
+                        return (
+                          <Pressable
+                            key={t.id}
+                            onPress={() => setCouponType(t.id)}
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingVertical: 7,
+                              borderRadius: radius.pill,
+                              backgroundColor: active ? colors.accent : colors.surfaceElevated,
+                              borderWidth: 1,
+                              borderColor: active ? colors.accent : colors.border,
+                            }}>
+                            <Text
+                              style={[
+                                typography.caption,
+                                {
+                                  color: active ? colors.onAccent : colors.textSecondary,
+                                  fontWeight: '700',
+                                },
+                              ]}>
+                              {t.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  {/* Dynamic Value Fields by Type */}
+                  {couponType === 'percent' ? (
+                    <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                      <View style={{ flex: 1 }}>
+                        <BelliInput
+                          label="Discount (%)"
+                          placeholder="20"
+                          keyboardType="number-pad"
+                          value={couponDiscount}
+                          onChangeText={setCouponDiscount}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <BelliInput
+                          label="Max Cap ($)"
+                          placeholder="No cap"
+                          keyboardType="decimal-pad"
+                          value={couponMaxAmount}
+                          onChangeText={setCouponMaxAmount}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {couponType === 'fixed' ? (
+                    <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                      <View style={{ flex: 1 }}>
+                        <BelliInput
+                          label="Fixed Discount ($)"
+                          placeholder="25"
+                          keyboardType="decimal-pad"
+                          value={couponFixedAmount}
+                          onChangeText={setCouponFixedAmount}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <BelliInput
+                          label="Max Cap ($)"
+                          placeholder="Optional"
+                          keyboardType="decimal-pad"
+                          value={couponMaxAmount}
+                          onChangeText={setCouponMaxAmount}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {couponType === 'gift' ? (
+                    <BelliInput
+                      label="Gift Item Name"
+                      placeholder="Wavie Heavyweight Tote Bag"
+                      value={couponGiftName}
+                      onChangeText={setCouponGiftName}
+                    />
+                  ) : null}
+
+                  {/* Apply Scope (for percent & fixed) */}
+                  {couponType === 'percent' || couponType === 'fixed' ? (
+                    <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                      {(
+                        [
+                          { id: 'without_shipping', label: 'Items Only' },
+                          { id: 'with_shipping', label: 'Items + Shipping' },
+                        ] as { id: CouponApplyScope; label: string }[]
+                      ).map((sc) => {
+                        const active = couponApplyScope === sc.id;
+                        return (
+                          <Pressable
+                            key={sc.id}
+                            onPress={() => setCouponApplyScope(sc.id)}
+                            style={{
+                              flex: 1,
+                              paddingVertical: 7,
+                              borderRadius: radius.pill,
+                              alignItems: 'center',
+                              backgroundColor: active ? colors.accentTint : colors.surfaceElevated,
+                              borderWidth: 1,
+                              borderColor: active ? colors.accent : colors.border,
+                            }}>
+                            <Text
+                              style={[
+                                typography.caption,
+                                {
+                                  color: active ? colors.accent : colors.textSecondary,
+                                  fontWeight: '700',
+                                },
+                              ]}>
+                              {sc.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+
+                  {/* Min Order & Validity Days */}
+                  <View style={{ flexDirection: 'row', gap: spacing.xs }}>
                     <View style={{ flex: 1 }}>
                       <BelliInput
-                        label="Discount %"
-                        placeholder="20"
+                        label="Min Order ($)"
+                        placeholder="0 (none)"
+                        keyboardType="decimal-pad"
+                        value={couponMinAmount}
+                        onChangeText={setCouponMinAmount}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <BelliInput
+                        label="Valid For (Days)"
+                        placeholder="30"
                         keyboardType="number-pad"
-                        value={couponDiscount}
-                        onChangeText={setCouponDiscount}
+                        value={couponDays}
+                        onChangeText={setCouponDays}
                       />
                     </View>
                   </View>
+
+                  {/* Usage Limit Type */}
+                  <View style={{ gap: 6 }}>
+                    <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                      Usage Limit
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {(
+                        [
+                          { id: 'unlimited', label: '∞ Unlimited' },
+                          { id: 'single', label: '1× Single-Use' },
+                          { id: 'limited', label: 'Limited' },
+                        ] as { id: CouponUsageType; label: string }[]
+                      ).map((u) => {
+                        const active = couponUsageType === u.id;
+                        return (
+                          <Pressable
+                            key={u.id}
+                            onPress={() => setCouponUsageType(u.id)}
+                            style={{
+                              flex: 1,
+                              paddingVertical: 7,
+                              borderRadius: radius.pill,
+                              alignItems: 'center',
+                              backgroundColor: active ? colors.warningTint : colors.surfaceElevated,
+                              borderWidth: 1,
+                              borderColor: active ? colors.gold : colors.border,
+                            }}>
+                            <Text
+                              style={[
+                                typography.caption,
+                                {
+                                  color: active ? colors.gold : colors.textSecondary,
+                                  fontWeight: '700',
+                                },
+                              ]}>
+                              {u.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {couponUsageType === 'limited' ? (
+                      <BelliInput
+                        label="Maximum Total Redemptions"
+                        placeholder="10"
+                        keyboardType="number-pad"
+                        value={couponMaxUses}
+                        onChangeText={setCouponMaxUses}
+                      />
+                    ) : null}
+                  </View>
+
                   <BelliButton
-                    title="Add Coupon"
+                    title="Create Flexible Coupon"
                     loading={createCouponMut.isPending}
                     onPress={() => createCouponMut.mutate()}
                   />
                 </View>
 
-                {coupons.map((cpn) => (
-                  <View
-                    key={cpn.id}
-                    style={{
-                      flexDirection: 'row',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      backgroundColor: colors.surface,
-                      borderRadius: radius.lg,
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      padding: spacing.md,
-                    }}>
-                    <View>
-                      <Text style={[typography.cardTitle, { color: colors.gold }]}>{cpn.code}</Text>
-                      <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                        {cpn.discountPercent}% off hoodie orders
-                      </Text>
-                    </View>
-                    <Pressable
-                      onPress={() => deleteCouponMut.mutate(cpn.id)}
+                {/* Active & Paused Coupons List */}
+                {coupons.map((cpn) => {
+                  const act = cpn.action;
+                  const usageLabel =
+                    act.usageType === 'single'
+                      ? `Used ${act.usedCount}/1 (Single)`
+                      : act.usageType === 'limited'
+                        ? `Used ${act.usedCount}/${act.maxUses || 1}`
+                        : `Used ${act.usedCount} / ∞`;
+                  const audienceLabel = act.target?.applyToAll
+                    ? 'All Users'
+                    : `Personalized (${act.target?.userIds?.length || 0} users)`;
+                  const expiresLabel = cpn.endsAt
+                    ? `Exp: ${new Date(cpn.endsAt).toLocaleDateString()}`
+                    : 'No expiry';
+
+                  return (
+                    <View
+                      key={cpn.id}
                       style={{
-                        paddingHorizontal: spacing.md,
-                        paddingVertical: 6,
-                        borderRadius: radius.sm,
-                        backgroundColor: colors.dangerTint,
+                        backgroundColor: colors.surface,
+                        borderRadius: radius.lg,
+                        borderWidth: 1,
+                        borderColor: cpn.active ? colors.border : colors.danger,
+                        padding: spacing.md,
+                        gap: spacing.xs,
+                        opacity: cpn.active ? 1 : 0.72,
                       }}>
-                      <Text style={[typography.caption, { color: colors.danger, fontWeight: '700' }]}>
-                        Delete
-                      </Text>
-                    </Pressable>
-                  </View>
-                ))}
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: spacing.sm,
+                        }}>
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <Text style={[typography.cardTitle, { color: colors.gold }]}>
+                              {cpn.code}
+                            </Text>
+                            <View
+                              style={{
+                                paddingHorizontal: 8,
+                                paddingVertical: 2,
+                                borderRadius: radius.pill,
+                                backgroundColor: cpn.active
+                                  ? colors.accentTint
+                                  : colors.dangerTint,
+                              }}>
+                              <Text
+                                style={[
+                                  typography.micro,
+                                  { color: cpn.active ? colors.accent : colors.danger },
+                                ]}>
+                                {cpn.active ? 'ACTIVE' : 'PAUSED'}
+                              </Text>
+                            </View>
+                          </View>
+                          {cpn.name ? (
+                            <Text style={[typography.caption, { color: colors.text }]}>
+                              {cpn.name}
+                            </Text>
+                          ) : null}
+                          <Text
+                            style={[
+                              typography.caption,
+                              { color: colors.accent, fontWeight: '700' },
+                            ]}>
+                            {formatCouponSummary(cpn)}
+                            {act.applyToShipping ? ' · incl. shipping' : ''}
+                          </Text>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                          <Pressable
+                            onPress={() => toggleCouponMut.mutate(cpn.id)}
+                            style={{
+                              paddingHorizontal: spacing.sm + 2,
+                              paddingVertical: 6,
+                              borderRadius: radius.sm,
+                              backgroundColor: colors.surfaceElevated,
+                              borderWidth: 1,
+                              borderColor: colors.border,
+                            }}>
+                            <Text
+                              style={[
+                                typography.caption,
+                                { color: colors.text, fontWeight: '700' },
+                              ]}>
+                              {cpn.active ? 'Pause' : 'Resume'}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => deleteCouponMut.mutate(cpn.id)}
+                            style={{
+                              paddingHorizontal: spacing.sm + 2,
+                              paddingVertical: 6,
+                              borderRadius: radius.sm,
+                              backgroundColor: colors.dangerTint,
+                            }}>
+                            <Text
+                              style={[
+                                typography.caption,
+                                { color: colors.danger, fontWeight: '700' },
+                              ]}>
+                              Delete
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          flexWrap: 'wrap',
+                          gap: 8,
+                          paddingTop: 4,
+                          borderTopWidth: 1,
+                          borderTopColor: colors.border,
+                        }}>
+                        <Text style={[typography.micro, { color: colors.textSecondary }]}>
+                          {audienceLabel}
+                        </Text>
+                        <Text style={[typography.micro, { color: colors.textMuted }]}>·</Text>
+                        <Text style={[typography.micro, { color: colors.textSecondary }]}>
+                          {usageLabel}
+                        </Text>
+                        <Text style={[typography.micro, { color: colors.textMuted }]}>·</Text>
+                        <Text style={[typography.micro, { color: colors.textSecondary }]}>
+                          {expiresLabel}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
               </>
             ) : null}
           </ScrollView>

@@ -1,4 +1,5 @@
 import { UserRole } from '@/services/nhost';
+import { CouponAction, normalizeCoupon, PromoCoupon } from '@/utils/coupons';
 import { UserStatus } from '@/utils/roles';
 
 export interface PanelUser {
@@ -33,18 +34,15 @@ export interface PanelOrder {
   customerName: string;
   items: PanelOrderItem[];
   total: number;
+  shippingCost?: number;
+  discountAmount?: number;
   couponCode?: string | null;
+  giftName?: string | null;
   status: OrderStatus;
   createdAt: string;
 }
 
-export interface PanelCoupon {
-  id: string;
-  code: string;
-  discountPercent: number;
-  active: boolean;
-  createdAt: string;
-}
+export type PanelCoupon = PromoCoupon;
 
 export interface PrivilegedDashboardData {
   users: PanelUser[];
@@ -52,12 +50,31 @@ export interface PrivilegedDashboardData {
   coupons: PanelCoupon[];
 }
 
+export interface CreateCouponPayload {
+  code: string;
+  name?: string;
+  startsAt?: string;
+  endsAt?: string | null;
+  couponAction: CouponAction;
+}
+
 export async function fetchPrivilegedDashboard(): Promise<PrivilegedDashboardData> {
   const res = await fetch('/api/privileged/panel', { cache: 'no-store' });
   if (!res.ok) {
     throw new Error(`Failed to load privileged panel (${res.status})`);
   }
-  return (await res.json()) as PrivilegedDashboardData;
+  const data = (await res.json()) as PrivilegedDashboardData;
+  return {
+    ...data,
+    coupons: (data.coupons || []).map((c) => normalizeCoupon(c)),
+  };
+}
+
+export async function fetchCoupons(): Promise<PanelCoupon[]> {
+  const res = await fetch('/api/privileged/panel?resource=coupons', { cache: 'no-store' });
+  if (!res.ok) return [];
+  const data = (await res.json()) as { coupons?: PanelCoupon[] };
+  return (data.coupons || []).map((c) => normalizeCoupon(c));
 }
 
 export async function createUserByAdmin(input: {
@@ -108,7 +125,12 @@ export async function submitOrderRecord(input: {
   customerName: string;
   items: PanelOrderItem[];
   total: number;
+  shippingCost?: number;
+  discountAmount?: number;
+  couponId?: string | null;
   couponCode?: string | null;
+  giftName?: string | null;
+  userId?: string | null;
 }): Promise<PanelOrder> {
   const res = await fetch('/api/privileged/panel', {
     method: 'POST',
@@ -134,18 +156,34 @@ export async function updateOrderStatusByAdmin(
   return data.orders as PanelOrder[];
 }
 
-export async function createPromoCoupon(
-  code: string,
-  discountPercent: number
-): Promise<PanelCoupon[]> {
+export async function createPromoCoupon(payload: CreateCouponPayload): Promise<PanelCoupon[]> {
   const res = await fetch('/api/privileged/panel', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ resource: 'coupons', action: 'create', code, discountPercent }),
+    body: JSON.stringify({
+      resource: 'coupons',
+      action: 'create',
+      code: payload.code,
+      name: payload.name,
+      startsAt: payload.startsAt,
+      endsAt: payload.endsAt,
+      couponAction: payload.couponAction,
+    }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || 'Could not create coupon');
-  return data.coupons as PanelCoupon[];
+  return (data.coupons as PanelCoupon[]).map((c) => normalizeCoupon(c));
+}
+
+export async function togglePromoCoupon(id: string): Promise<PanelCoupon[]> {
+  const res = await fetch('/api/privileged/panel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resource: 'coupons', action: 'toggle', id }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error || 'Could not toggle coupon');
+  return (data.coupons as PanelCoupon[]).map((c) => normalizeCoupon(c));
 }
 
 export async function deletePromoCoupon(id: string): Promise<PanelCoupon[]> {
@@ -156,5 +194,5 @@ export async function deletePromoCoupon(id: string): Promise<PanelCoupon[]> {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || 'Could not delete coupon');
-  return data.coupons as PanelCoupon[];
+  return (data.coupons as PanelCoupon[]).map((c) => normalizeCoupon(c));
 }

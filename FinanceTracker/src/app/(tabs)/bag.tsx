@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Link } from 'expo-router';
@@ -7,80 +7,165 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BelliButton, BelliStateView } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
-import { fetchPrivilegedDashboard, submitOrderRecord } from '@/services/privileged-api';
+import { fetchCoupons, PanelCoupon, submitOrderRecord } from '@/services/privileged-api';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
+import { validateCouponForCart } from '@/utils/coupons';
+
+const BASE_SHIPPING = 12;
+const FREE_SHIPPING_THRESHOLD = 200;
 
 export default function BagScreen() {
   const colors = useBelliColors();
   const { user, hasRole } = useAuth();
   const { bag, bagSubtotal, updateBagQuantity, clearBag, favoriteIds } = useBag();
+
   const [orderPlaced, setOrderPlaced] = useState(false);
+  const [lastOrderSummary, setLastOrderSummary] = useState<string | null>(null);
   const [couponInput, setCouponInput] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; percent: number } | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<PanelCoupon | null>(null);
+  const [couponFeedback, setCouponFeedback] = useState<{
+    type: 'error' | 'success';
+    text: string;
+  } | null>(null);
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [placing, setPlacing] = useState(false);
 
   const isVip = hasRole('VIP');
-  const discountPercent = Math.max(isVip ? 15 : 0, appliedCoupon?.percent ?? 0);
-  const finalTotal = bagSubtotal * (1 - discountPercent / 100);
+  const baseShipping =
+    bagSubtotal <= 0 || bagSubtotal >= FREE_SHIPPING_THRESHOLD ? 0 : BASE_SHIPPING;
+
+  const couponEval = useMemo(() => {
+    if (!appliedCoupon) return null;
+    return validateCouponForCart({
+      coupon: appliedCoupon,
+      itemsSubtotal: bagSubtotal,
+      shippingCost: baseShipping,
+      userId: user?.id ?? null,
+    });
+  }, [appliedCoupon, bagSubtotal, baseShipping, user?.id]);
+
+  const effectiveShipping =
+    couponEval?.valid && couponEval.isFreeShipping ? 0 : baseShipping;
+
+  const vipFallbackDeduction =
+    isVip && (!appliedCoupon || !couponEval?.valid)
+      ? Number(((bagSubtotal * 15) / 100).toFixed(2))
+      : 0;
+
+  const couponDeduction =
+    couponEval?.valid && !couponEval.isFreeShipping ? couponEval.deduction : 0;
+
+  const totalDiscount =
+    couponEval?.valid && couponEval.isFreeShipping
+      ? baseShipping
+      : couponEval?.valid
+        ? couponDeduction
+        : vipFallbackDeduction;
+
+  const finalTotal = Math.max(
+    0,
+    Number((bagSubtotal + effectiveShipping - (couponEval?.valid ? couponDeduction : vipFallbackDeduction)).toFixed(2))
+  );
 
   const handleApplyCoupon = async () => {
     const code = couponInput.trim().toUpperCase();
     if (!code) return;
+
+    setApplyingCoupon(true);
+    setCouponFeedback(null);
     try {
-      const data = await fetchPrivilegedDashboard();
-      const found = data.coupons.find((c) => c.code.toUpperCase() === code && c.active);
-      if (!found) {
-        Alert.alert('Invalid Coupon', `Promo code "${code}" was not found.`);
+      const coupons = await fetchCoupons();
+      const found = coupons.find((c) => c.code.toUpperCase() === code);
+      const check = validateCouponForCart({
+        coupon: found,
+        itemsSubtotal: bagSubtotal,
+        shippingCost: baseShipping,
+        userId: user?.id ?? null,
+      });
+
+      if (!check.valid || !found) {
+        setCouponFeedback({
+          type: 'error',
+          text: check.error || `Promo code "${code}" is not valid.`,
+        });
         return;
       }
-      setAppliedCoupon({ code: found.code, percent: found.discountPercent });
+
+      setAppliedCoupon(found);
       setCouponInput('');
+      setCouponFeedback({
+        type: 'success',
+        text: `${found.code}: ${check.discountDescription || 'Applied'}`,
+      });
     } catch {
-      Alert.alert('Coupon Error', 'Could not verify promo code right now.');
+      setCouponFeedback({
+        type: 'error',
+        text: 'Could not verify promo code right now.',
+      });
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
+  const executeOrderPlacement = async () => {
+    setPlacing(true);
+    try {
+      const validCoupon = couponEval?.valid ? appliedCoupon : null;
+      if (process.env.EXPO_OS === 'web') {
+        await submitOrderRecord({
+          customerEmail: user?.email || 'guest@wavie.store',
+          customerName: user?.displayName || 'Guest Customer',
+          total: finalTotal,
+          shippingCost: effectiveShipping,
+          discountAmount: totalDiscount,
+          couponId: validCoupon?.id ?? null,
+          couponCode: validCoupon?.code ?? (vipFallbackDeduction > 0 ? 'VIP15' : null),
+          giftName: couponEval?.valid ? couponEval.giftName ?? null : null,
+          userId: user?.id ?? null,
+          items: bag.map((b) => ({
+            id: b.product.id,
+            title: b.product.title,
+            image: b.product.image,
+            size: b.size,
+            quantity: b.quantity,
+            price: Number(b.product.price),
+            primary_hex: b.product.primary_hex,
+            primary_r: b.product.primary_r,
+            primary_g: b.product.primary_g,
+            primary_b: b.product.primary_b,
+          })),
+        }).catch(() => {});
+      }
+
+      const giftNote =
+        couponEval?.valid && couponEval.giftName ? ` + 🎁 ${couponEval.giftName}` : '';
+      setLastOrderSummary(`Order total $${finalTotal.toFixed(2)}${giftNote} has been saved.`);
+      clearBag();
+      setAppliedCoupon(null);
+      setCouponFeedback(null);
+      setOrderPlaced(true);
+    } finally {
+      setPlacing(false);
     }
   };
 
   const handleCheckout = () => {
-    Alert.alert(
-      'Confirm Wavie Order',
-      `Place hoodie order for $${finalTotal.toFixed(2)}${discountPercent > 0 ? ` (${discountPercent}% off applied)` : ''}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Place Order',
-          onPress: async () => {
-            setPlacing(true);
-            try {
-              if (process.env.EXPO_OS === 'web') {
-                await submitOrderRecord({
-                  customerEmail: user?.email || 'guest@wavie.store',
-                  customerName: user?.displayName || 'Guest Customer',
-                  total: Number(finalTotal.toFixed(2)),
-                  couponCode: appliedCoupon?.code ?? (isVip ? 'VIP15' : null),
-                  items: bag.map((b) => ({
-                    id: b.product.id,
-                    title: b.product.title,
-                    image: b.product.image,
-                    size: b.size,
-                    quantity: b.quantity,
-                    price: Number(b.product.price),
-                    primary_hex: b.product.primary_hex,
-                    primary_r: b.product.primary_r,
-                    primary_g: b.product.primary_g,
-                    primary_b: b.product.primary_b,
-                  })),
-                }).catch(() => {});
-              }
-              clearBag();
-              setAppliedCoupon(null);
-              setOrderPlaced(true);
-            } finally {
-              setPlacing(false);
-            }
-          },
-        },
-      ]
-    );
+    const summaryText = `Place hoodie order for $${finalTotal.toFixed(2)}${
+      totalDiscount > 0 ? ` (saving $${totalDiscount.toFixed(2)})` : ''
+    }${couponEval?.valid && couponEval.giftName ? ` + 🎁 ${couponEval.giftName}` : ''}?`;
+
+    if (process.env.EXPO_OS === 'web') {
+      if (typeof window !== 'undefined' && !window.confirm(summaryText)) {
+        return;
+      }
+      executeOrderPlacement();
+      return;
+    }
+
+    Alert.alert('Confirm Wavie Order', summaryText, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Place Order', onPress: executeOrderPlacement },
+    ]);
   };
 
   return (
@@ -116,7 +201,7 @@ export default function BagScreen() {
           title={orderPlaced ? 'Drop secured ✦' : 'Your Wavie bag is empty'}
           message={
             orderPlaced
-              ? 'Your hoodies are being packed at the Wavie studio.'
+              ? lastOrderSummary || 'Your hoodies are being packed at the Wavie studio.'
               : 'Explore the hoodie drops and select your size to add pieces to your bag.'
           }
         />
@@ -243,15 +328,20 @@ export default function BagScreen() {
               backgroundColor: colors.surface,
               borderTopWidth: 1,
               borderTopColor: colors.border,
-              gap: spacing.sm,
+              gap: spacing.xs + 2,
             }}>
+            {/* Promo Coupon Input */}
             <View style={{ flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }}>
               <TextInput
                 value={couponInput}
-                onChangeText={setCouponInput}
-                placeholder="Promo code (e.g. WAVIE15)"
+                onChangeText={(t) => {
+                  setCouponInput(t);
+                  if (couponFeedback?.type === 'error') setCouponFeedback(null);
+                }}
+                placeholder="Promo code (WAVIE15, DROP25, FREESHIP, VIPGIFT)"
                 placeholderTextColor={colors.textMuted}
                 autoCapitalize="characters"
+                onSubmitEditing={handleApplyCoupon}
                 style={{
                   flex: 1,
                   height: 38,
@@ -266,6 +356,7 @@ export default function BagScreen() {
               />
               <Pressable
                 onPress={handleApplyCoupon}
+                disabled={applyingCoupon}
                 style={{
                   paddingHorizontal: spacing.md,
                   height: 38,
@@ -277,27 +368,117 @@ export default function BagScreen() {
                   justifyContent: 'center',
                 }}>
                 <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
-                  Apply
+                  {applyingCoupon ? '...' : 'Apply'}
                 </Text>
               </Pressable>
             </View>
 
-            {discountPercent > 0 ? (
+            {/* Applied Coupon / Validation Feedback */}
+            {couponFeedback ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  paddingHorizontal: spacing.sm,
+                  paddingVertical: 6,
+                  borderRadius: radius.sm,
+                  backgroundColor:
+                    couponFeedback.type === 'error' ? colors.dangerTint : colors.accentTint,
+                  borderWidth: 1,
+                  borderColor: couponFeedback.type === 'error' ? colors.danger : colors.accent,
+                }}>
+                <Text
+                  style={[
+                    typography.caption,
+                    {
+                      color: couponFeedback.type === 'error' ? colors.danger : colors.accent,
+                      fontWeight: '700',
+                      flex: 1,
+                    },
+                  ]}>
+                  {couponFeedback.text}
+                </Text>
+                {appliedCoupon ? (
+                  <Pressable
+                    onPress={() => {
+                      setAppliedCoupon(null);
+                      setCouponFeedback(null);
+                    }}>
+                    <Text style={[typography.micro, { color: colors.danger, fontWeight: '700' }]}>
+                      REMOVE
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* Live re-validation warning if bag subtotal drops below minAmount */}
+            {appliedCoupon && couponEval && !couponEval.valid ? (
+              <Text style={[typography.caption, { color: colors.danger, fontWeight: '700' }]}>
+                ⚠ {appliedCoupon.code}: {couponEval.error}
+              </Text>
+            ) : null}
+
+            {/* Order Totals Breakdown */}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={[typography.caption, { color: colors.textSecondary }]}>Subtotal</Text>
+              <Text style={[typography.caption, { color: colors.text }]}>
+                ${bagSubtotal.toFixed(2)}
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                Shipping {bagSubtotal >= FREE_SHIPPING_THRESHOLD ? '(Free over $200)' : ''}
+              </Text>
+              <Text
+                style={[
+                  typography.caption,
+                  { color: effectiveShipping === 0 ? colors.success : colors.text, fontWeight: '700' },
+                ]}>
+                {effectiveShipping === 0 ? 'FREE' : `$${effectiveShipping.toFixed(2)}`}
+              </Text>
+            </View>
+
+            {couponEval?.valid && couponEval.giftName ? (
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
-                  ★ {appliedCoupon ? `Coupon ${appliedCoupon.code}` : 'VIP Status'} Discount ({discountPercent}%)
+                  🎁 Bonus Gift ({appliedCoupon?.code})
                 </Text>
                 <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
-                  −${((bagSubtotal * discountPercent) / 100).toFixed(2)}
+                  {couponEval.giftName}
                 </Text>
               </View>
             ) : null}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={[typography.body, { color: colors.textSecondary }]}>Total</Text>
+
+            {totalDiscount > 0 ? (
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                  ★ {couponEval?.valid && appliedCoupon ? `Coupon ${appliedCoupon.code}` : 'VIP 15% Perk'}
+                </Text>
+                <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
+                  −${totalDiscount.toFixed(2)}
+                </Text>
+              </View>
+            ) : null}
+
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                paddingTop: 4,
+                borderTopWidth: 1,
+                borderTopColor: colors.border,
+              }}>
+              <Text style={[typography.body, { color: colors.textSecondary, fontWeight: '700' }]}>
+                Total
+              </Text>
               <Text style={[typography.sectionTitle, { color: colors.text }]}>
                 ${finalTotal.toFixed(2)}
               </Text>
             </View>
+
             <BelliButton title="Complete Hoodie Order" loading={placing} onPress={handleCheckout} />
           </View>
         </>

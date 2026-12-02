@@ -1,0 +1,16 @@
+[
+  {
+    "id": "cpn-wavie15",
+    "code": "WAVIE15",
+    "discountPercent": 15,
+    "active": true,
+    "createdAt": "2026-11-28T10:00:00.000Z"
+  },
+  {
+    "id": "cpn-drop25",
+    "code": "DROP25",
+    "discountPercent": 25,
+    "active": true,
+    "createdAt": "2026-11-29T10:00:00.000Z"
+  }
+]

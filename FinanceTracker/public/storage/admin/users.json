@@ -1,0 +1,41 @@
+[
+  {
+    "id": "test_vip_1",
+    "firstName": "Test",
+    "lastName": "VIP",
+    "username": "test_vip_1",
+    "email": "test_vip_1@wavie.store",
+    "status": "privileged",
+    "roles": [
+      "VIP",
+      "Developer"
+    ],
+    "createdAt": "2026-11-28T10:00:00.000Z"
+  },
+  {
+    "id": "usr-demo-admin",
+    "firstName": "Alex",
+    "lastName": "Wavie",
+    "username": "admin_wavie",
+    "email": "admin@wavie.store",
+    "status": "privileged",
+    "roles": [
+      "VIP",
+      "Admin",
+      "Developer"
+    ],
+    "createdAt": "2026-11-28T11:00:00.000Z"
+  },
+  {
+    "id": "usr-demo-user",
+    "firstName": "Mia",
+    "lastName": "Street",
+    "username": "mia_street",
+    "email": "mia@wavie.store",
+    "status": "user",
+    "roles": [
+      "User"
+    ],
+    "createdAt": "2026-11-29T12:00:00.000Z"
+  }
+]

@@ -1,3 +1,5 @@
+import { CouponAction, normalizeCoupon, PromoCoupon } from '@/utils/coupons';
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const fs = require('node:fs');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -65,22 +67,128 @@ const DEFAULT_USERS = [
   },
 ];
 
-const DEFAULT_COUPONS = [
+const DEFAULT_COUPONS: PromoCoupon[] = [
   {
     id: 'cpn-wavie15',
     code: 'WAVIE15',
+    name: 'Welcome 15% Off',
     discountPercent: 15,
     active: true,
+    startsAt: '2026-11-01T00:00:00.000Z',
+    endsAt: '2027-12-31T23:59:59.000Z',
+    action: {
+      type: 'percent',
+      applyScope: 'without_shipping',
+      applyToShipping: false,
+      percent: 15,
+      usageType: 'unlimited',
+      maxUses: null,
+      usedCount: 0,
+      usedByUsers: [],
+      target: { applyToAll: true, userIds: [] },
+    },
     createdAt: '2026-11-28T10:00:00.000Z',
   },
   {
     id: 'cpn-drop25',
     code: 'DROP25',
+    name: 'Archive Drop 25% (min $120)',
     discountPercent: 25,
     active: true,
+    startsAt: '2026-11-01T00:00:00.000Z',
+    endsAt: '2027-06-30T23:59:59.000Z',
+    action: {
+      type: 'percent',
+      applyScope: 'without_shipping',
+      applyToShipping: false,
+      percent: 25,
+      minAmount: 120,
+      maxAmount: 60,
+      usageType: 'limited',
+      maxUses: 50,
+      usedCount: 0,
+      usedByUsers: [],
+      target: { applyToAll: true, userIds: [] },
+    },
     createdAt: '2026-11-29T10:00:00.000Z',
   },
+  {
+    id: 'cpn-freeship',
+    code: 'FREESHIP',
+    name: 'Free Express Shipping',
+    active: true,
+    startsAt: '2026-11-01T00:00:00.000Z',
+    endsAt: '2027-12-31T23:59:59.000Z',
+    action: {
+      type: 'free_shipping',
+      applyScope: 'without_shipping',
+      applyToShipping: false,
+      usageType: 'unlimited',
+      maxUses: null,
+      usedCount: 0,
+      usedByUsers: [],
+      target: { applyToAll: true, userIds: [] },
+    },
+    createdAt: '2026-11-29T11:00:00.000Z',
+  },
+  {
+    id: 'cpn-vipgift',
+    code: 'VIPGIFT',
+    name: 'VIP Bonus Tote Bag',
+    active: true,
+    startsAt: '2026-11-01T00:00:00.000Z',
+    endsAt: '2027-12-31T23:59:59.000Z',
+    action: {
+      type: 'gift',
+      applyScope: 'without_shipping',
+      applyToShipping: false,
+      usageType: 'limited',
+      maxUses: 20,
+      usedCount: 0,
+      usedByUsers: [],
+      gift: { name: 'Wavie Heavyweight Tote Bag' },
+      target: { applyToAll: true, userIds: [] },
+    },
+    createdAt: '2026-11-30T10:00:00.000Z',
+  },
 ];
+
+function readNormalizedCoupons(): PromoCoupon[] {
+  const raw = readJson<Array<Partial<PromoCoupon> & { id: string; code: string }>>(
+    COUPONS_FILE,
+    DEFAULT_COUPONS
+  );
+  return raw.map((c) => normalizeCoupon(c));
+}
+
+function redeemCouponInStorage(couponId?: string | null, couponCode?: string | null, userId?: string | null) {
+  if (!couponId && !couponCode) return;
+  const coupons = readNormalizedCoupons();
+  const normalizedCode = couponCode ? couponCode.trim().toUpperCase() : null;
+  let changed = false;
+
+  const nextCoupons = coupons.map((c) => {
+    const matches = (couponId && c.id === couponId) || (normalizedCode && c.code === normalizedCode);
+    if (!matches) return c;
+    changed = true;
+    const usedByUsers = Array.isArray(c.action.usedByUsers) ? [...c.action.usedByUsers] : [];
+    if (userId && !usedByUsers.includes(userId)) {
+      usedByUsers.push(userId);
+    }
+    return {
+      ...c,
+      action: {
+        ...c.action,
+        usedCount: (Number(c.action.usedCount) || 0) + 1,
+        usedByUsers,
+      },
+    };
+  });
+
+  if (changed) {
+    writeJson(COUPONS_FILE, nextCoupons);
+  }
+}
 
 export async function GET(request: Request) {
   try {
@@ -89,7 +197,7 @@ export async function GET(request: Request) {
 
     const users = readJson(USERS_FILE, DEFAULT_USERS);
     const orders = readJson(ORDERS_FILE, []);
-    const coupons = readJson(COUPONS_FILE, DEFAULT_COUPONS);
+    const coupons = readNormalizedCoupons();
 
     if (resource === 'users') return Response.json({ users });
     if (resource === 'orders') return Response.json({ orders });
@@ -134,7 +242,6 @@ export async function POST(request: Request) {
         return Response.json({ users: nextUsers });
       }
 
-      // Create new user
       const isPriv = body.status === 'privileged';
       const newUser = {
         id: `usr-${Date.now()}`,
@@ -169,21 +276,44 @@ export async function POST(request: Request) {
         customerName: body.customerName || 'Guest Customer',
         items: body.items ?? [],
         total: Number(body.total) || 0,
+        shippingCost: Number(body.shippingCost) || 0,
+        discountAmount: Number(body.discountAmount) || 0,
         couponCode: body.couponCode || null,
+        giftName: body.giftName || null,
         status: 'Pending',
         createdAt: new Date().toISOString(),
       };
       const nextOrders = [newOrder, ...orders];
       writeJson(ORDERS_FILE, nextOrders);
+
+      // Automatically redeem the applied coupon (increment usedCount & track userId)
+      if (body.couponId || body.couponCode) {
+        redeemCouponInStorage(body.couponId, body.couponCode, body.userId);
+      }
+
       return Response.json({ order: newOrder, orders: nextOrders }, { status: 201 });
     }
 
     if (resource === 'coupons') {
-      const coupons = readJson<Array<Record<string, unknown>>>(COUPONS_FILE, DEFAULT_COUPONS);
+      const coupons = readNormalizedCoupons();
+
       if (action === 'delete') {
         const nextCoupons = coupons.filter((c) => c.id !== body.id);
         writeJson(COUPONS_FILE, nextCoupons);
         return Response.json({ coupons: nextCoupons });
+      }
+
+      if (action === 'toggle') {
+        const nextCoupons = coupons.map((c) =>
+          c.id === body.id ? { ...c, active: !c.active } : c
+        );
+        writeJson(COUPONS_FILE, nextCoupons);
+        return Response.json({ coupons: nextCoupons });
+      }
+
+      if (action === 'redeem') {
+        redeemCouponInStorage(body.id, body.code, body.userId);
+        return Response.json({ coupons: readNormalizedCoupons() });
       }
 
       const code = String(body.code || '')
@@ -192,13 +322,75 @@ export async function POST(request: Request) {
       if (!code) {
         return Response.json({ error: 'Coupon code is required' }, { status: 400 });
       }
-      const newCoupon = {
+      if (coupons.some((c) => c.code === code)) {
+        return Response.json({ error: `Coupon "${code}" already exists` }, { status: 409 });
+      }
+
+      const rawAction = (body.couponAction || body.actionPayload || {}) as Partial<CouponAction>;
+      const couponType = rawAction.type || 'percent';
+      const usageType = rawAction.usageType || 'unlimited';
+      const maxUses =
+        usageType === 'single'
+          ? 1
+          : usageType === 'limited'
+            ? Math.max(1, Number(rawAction.maxUses) || 1)
+            : null;
+
+      const builtAction: CouponAction = {
+        type: couponType,
+        applyScope:
+          couponType === 'percent' || couponType === 'fixed'
+            ? rawAction.applyScope || 'without_shipping'
+            : 'without_shipping',
+        applyToShipping:
+          (couponType === 'percent' || couponType === 'fixed') &&
+          (rawAction.applyScope === 'with_shipping' || Boolean(rawAction.applyToShipping)),
+        percent:
+          couponType === 'percent'
+            ? Math.max(1, Math.min(100, Number(rawAction.percent ?? body.discountPercent) || 10))
+            : undefined,
+        amount:
+          couponType === 'fixed' ? Math.max(1, Number(rawAction.amount) || 5) : undefined,
+        minAmount:
+          rawAction.minAmount != null && Number(rawAction.minAmount) > 0
+            ? Number(rawAction.minAmount)
+            : undefined,
+        maxAmount:
+          (couponType === 'percent' || couponType === 'fixed') &&
+          rawAction.maxAmount != null &&
+          Number(rawAction.maxAmount) > 0
+            ? Number(rawAction.maxAmount)
+            : undefined,
+        usageType,
+        maxUses,
+        usedCount: 0,
+        usedByUsers: [],
+        gift:
+          couponType === 'gift'
+            ? { name: String(rawAction.gift?.name || 'Wavie Bonus Gift').trim() }
+            : undefined,
+        target: {
+          applyToAll: rawAction.target?.applyToAll !== false,
+          userIds:
+            rawAction.target?.applyToAll === false && Array.isArray(rawAction.target?.userIds)
+              ? rawAction.target.userIds
+              : [],
+        },
+      };
+
+      const nowIso = new Date().toISOString();
+      const newCoupon: PromoCoupon = {
         id: `cpn-${Date.now()}`,
         code,
-        discountPercent: Math.max(1, Math.min(90, Number(body.discountPercent) || 10)),
+        name: String(body.name || '').trim(),
+        discountPercent: builtAction.type === 'percent' ? builtAction.percent : undefined,
         active: true,
-        createdAt: new Date().toISOString(),
+        startsAt: body.startsAt || nowIso,
+        endsAt: body.endsAt ?? null,
+        action: builtAction,
+        createdAt: nowIso,
       };
+
       const nextCoupons = [newCoupon, ...coupons];
       writeJson(COUPONS_FILE, nextCoupons);
       return Response.json({ coupon: newCoupon, coupons: nextCoupons }, { status: 201 });
