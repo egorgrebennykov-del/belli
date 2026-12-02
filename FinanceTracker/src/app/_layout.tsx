@@ -77,7 +77,7 @@ function RootNavigator() {
 
         <Stack.Protected guard={isPrivileged}>
           <Stack.Screen
-            name="privileged/index"
+            name="privileged"
             options={{ title: 'Privileged Panel', headerBackTitle: 'Wavie Club' }}
           />
         </Stack.Protected>

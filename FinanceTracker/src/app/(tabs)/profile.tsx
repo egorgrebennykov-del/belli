@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { Link, useRouter } from 'expo-router';
+import { Href, Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliButton } from '@/components/belli-ui';
@@ -255,7 +255,7 @@ export default function ProfileScreen() {
         {isPrivileged ? (
           <BelliButton
             title="✦ Open Privileged Panel (Admin / VIP)"
-            onPress={() => router.push('/privileged/index')}
+            onPress={() => router.push('/privileged' as Href)}
           />
         ) : null}
 
