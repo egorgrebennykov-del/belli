@@ -100,6 +100,8 @@ export async function renderHoodieToPngBase64(params: {
   artX: number;
   artY: number;
   artScale: number;
+  artRotation?: number;
+  artOpacity?: number;
   objects: HoodieObjectLayer[];
 }): Promise<string | undefined> {
   if (process.env.EXPO_OS !== 'web' || typeof document === 'undefined') {
@@ -194,81 +196,83 @@ export async function renderHoodieToPngBase64(params: {
     ctx.restore();
   }
 
-  // 3. Artwork Photo Print by Creative Style
+  // 3. Artwork Photo Print by Creative Style (with full rotation & opacity support)
   if (params.artUrl) {
     const artImg = await loadBrowserImage(params.artUrl);
     if (artImg) {
+      const opacity = Math.max(0.05, Math.min(1, params.artOpacity ?? 1));
+      const rotRad = ((params.artRotation ?? 0) * Math.PI) / 180;
+
+      ctx.save();
+      ctx.globalAlpha = opacity;
+
       if (style === 'all-over') {
-        // FULL ALL-OVER PRINT across hood, chest, sleeves, cuffs, and pocket (like Image 4!)
-        ctx.save();
         drawCoverImage(ctx, artImg, 0, 0, size, size);
-        ctx.restore();
-      } else if (style === 'vintage-poster') {
-        // TALL DISTRESSED GRUNGE POSTER (like Image 3!)
-        const pw = Math.round(188 * params.artScale);
-        const ph = Math.round(256 * params.artScale);
-        const ax = (params.artX / 100) * size - pw / 2;
-        const ay = (params.artY / 100) * size - ph / 2;
-
-        const artCanvas = document.createElement('canvas');
-        artCanvas.width = pw;
-        artCanvas.height = ph;
-        const actx = artCanvas.getContext('2d');
-        if (actx) {
-          actx.save();
-          traceGrungePosterPath(actx, pw, ph);
-          actx.clip();
-          drawCoverImage(actx, artImg, 0, 0, pw, ph);
-          actx.restore();
-          ctx.drawImage(artCanvas, ax, ay, pw, ph);
-        }
-      } else if (style === 'brush-art') {
-        // ORGANIC PAINTERLY BRUSH-STROKE ARTWORK (like Image 2!)
-        const box = Math.round(220 * params.artScale);
-        const ax = (params.artX / 100) * size - box / 2;
-        const ay = (params.artY / 100) * size - box / 2;
-
-        const artCanvas = document.createElement('canvas');
-        artCanvas.width = box;
-        artCanvas.height = box;
-        const actx = artCanvas.getContext('2d');
-        if (actx) {
-          actx.save();
-          traceOrganicBrushPath(actx, box, box);
-          actx.clip();
-          drawCoverImage(actx, artImg, 0, 0, box, box);
-          actx.restore();
-          ctx.drawImage(artCanvas, ax, ay, box, box);
-        }
       } else {
-        // MINIMAL EMBLEM (soft circular feather)
-        const box = Math.round(170 * params.artScale);
-        const ax = (params.artX / 100) * size - box / 2;
-        const ay = (params.artY / 100) * size - box / 2;
+        const cx = (params.artX / 100) * size;
+        const cy = (params.artY / 100) * size;
+        ctx.translate(cx, cy);
+        ctx.rotate(rotRad);
 
-        const artCanvas = document.createElement('canvas');
-        artCanvas.width = box;
-        artCanvas.height = box;
-        const actx = artCanvas.getContext('2d');
-        if (actx) {
-          drawCoverImage(actx, artImg, 0, 0, box, box);
-          actx.globalCompositeOperation = 'destination-in';
-          const radial = actx.createRadialGradient(
-            box / 2,
-            box / 2,
-            box * 0.28,
-            box / 2,
-            box / 2,
-            box * 0.5
-          );
-          radial.addColorStop(0, 'rgba(0,0,0,1)');
-          radial.addColorStop(0.7, 'rgba(0,0,0,0.92)');
-          radial.addColorStop(1, 'rgba(0,0,0,0)');
-          actx.fillStyle = radial;
-          actx.fillRect(0, 0, box, box);
-          ctx.drawImage(artCanvas, ax, ay, box, box);
+        if (style === 'vintage-poster') {
+          const pw = Math.round(188 * params.artScale);
+          const ph = Math.round(256 * params.artScale);
+          const artCanvas = document.createElement('canvas');
+          artCanvas.width = pw;
+          artCanvas.height = ph;
+          const actx = artCanvas.getContext('2d');
+          if (actx) {
+            actx.save();
+            traceGrungePosterPath(actx, pw, ph);
+            actx.clip();
+            drawCoverImage(actx, artImg, 0, 0, pw, ph);
+            actx.restore();
+            ctx.drawImage(artCanvas, -pw / 2, -ph / 2, pw, ph);
+          }
+        } else if (style === 'brush-art') {
+          const box = Math.round(220 * params.artScale);
+          const artCanvas = document.createElement('canvas');
+          artCanvas.width = box;
+          artCanvas.height = box;
+          const actx = artCanvas.getContext('2d');
+          if (actx) {
+            actx.save();
+            traceOrganicBrushPath(actx, box, box);
+            actx.clip();
+            drawCoverImage(actx, artImg, 0, 0, box, box);
+            actx.restore();
+            ctx.drawImage(artCanvas, -box / 2, -box / 2, box, box);
+          }
+        } else if (style === 'raw') {
+          const box = Math.round(210 * params.artScale);
+          drawCoverImage(ctx, artImg, -box / 2, -box / 2, box, box);
+        } else {
+          const box = Math.round(170 * params.artScale);
+          const artCanvas = document.createElement('canvas');
+          artCanvas.width = box;
+          artCanvas.height = box;
+          const actx = artCanvas.getContext('2d');
+          if (actx) {
+            drawCoverImage(actx, artImg, 0, 0, box, box);
+            actx.globalCompositeOperation = 'destination-in';
+            const radial = actx.createRadialGradient(
+              box / 2,
+              box / 2,
+              box * 0.28,
+              box / 2,
+              box / 2,
+              box * 0.5
+            );
+            radial.addColorStop(0, 'rgba(0,0,0,1)');
+            radial.addColorStop(0.7, 'rgba(0,0,0,0.92)');
+            radial.addColorStop(1, 'rgba(0,0,0,0)');
+            actx.fillStyle = radial;
+            actx.fillRect(0, 0, box, box);
+            ctx.drawImage(artCanvas, -box / 2, -box / 2, box, box);
+          }
         }
       }
+      ctx.restore();
     }
   }
 
