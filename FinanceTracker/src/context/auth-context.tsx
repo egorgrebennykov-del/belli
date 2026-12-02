@@ -12,6 +12,7 @@ import {
 } from '@/services/nhost';
 import { deleteSecureItem, getSecureItem, setSecureItem } from '@/services/secure-storage';
 import { hashPassword } from '@/utils/crypto';
+import { isPrivilegedUser, resolveUserRoles } from '@/utils/roles';
 
 const SESSION_KEY = 'belli_nhost_session';
 const BIOMETRICS_KEY = 'belli_biometrics_enabled';
@@ -28,6 +29,7 @@ interface AuthContextValue {
   accessToken: string | undefined;
   isHydrated: boolean;
   isAuthenticated: boolean;
+  isPrivileged: boolean;
   biometricsEnabled: boolean;
   biometricsAvailable: boolean;
   hasRole: (role: UserRole) => boolean;
@@ -187,8 +189,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await persistSession(updated);
   };
 
+  const resolvedRoles = resolveUserRoles({
+    status: isPrivilegedUser(session?.user) ? 'privileged' : 'user',
+    roles: session?.user?.roles,
+  });
+
   const hasRole = (role: UserRole): boolean => {
-    return Boolean(session?.user?.roles?.includes(role));
+    return resolvedRoles.includes(role);
   };
 
   const toggleUserRole = async (role: UserRole) => {
@@ -232,10 +239,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext
       value={{
-        user: session?.user ?? null,
+        user: session?.user ? { ...session.user, roles: resolvedRoles } : null,
         accessToken: session?.accessToken,
         isHydrated,
         isAuthenticated: Boolean(session?.accessToken),
+        isPrivileged: isPrivilegedUser(session?.user),
         biometricsEnabled,
         biometricsAvailable,
         hasRole,

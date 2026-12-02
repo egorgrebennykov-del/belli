@@ -29,6 +29,7 @@ export default function ProfileScreen() {
   const {
     user,
     isAuthenticated,
+    isPrivileged,
     hasRole,
     toggleUserRole,
     logout,
@@ -249,6 +250,12 @@ export default function ProfileScreen() {
             <Text style={[typography.caption, { color: colors.textSecondary }]}>In Bag</Text>
           </View>
         </View>
+
+        {isPrivileged ? (
+          <Link href="/privileged/index" asChild>
+            <BelliButton title="✦ Open Privileged Panel (Admin / VIP)" onPress={() => {}} />
+          </Link>
+        ) : null}
 
         <View
           style={{

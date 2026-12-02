@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Link } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,28 +7,76 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BelliButton, BelliStateView } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
+import { fetchPrivilegedDashboard, submitOrderRecord } from '@/services/privileged-api';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 
 export default function BagScreen() {
   const colors = useBelliColors();
-  const { hasRole } = useAuth();
+  const { user, hasRole } = useAuth();
   const { bag, bagSubtotal, updateBagQuantity, clearBag, favoriteIds } = useBag();
   const [orderPlaced, setOrderPlaced] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; percent: number } | null>(null);
+  const [placing, setPlacing] = useState(false);
 
   const isVip = hasRole('VIP');
-  const finalTotal = isVip ? bagSubtotal * 0.85 : bagSubtotal;
+  const discountPercent = Math.max(isVip ? 15 : 0, appliedCoupon?.percent ?? 0);
+  const finalTotal = bagSubtotal * (1 - discountPercent / 100);
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    try {
+      const data = await fetchPrivilegedDashboard();
+      const found = data.coupons.find((c) => c.code.toUpperCase() === code && c.active);
+      if (!found) {
+        Alert.alert('Invalid Coupon', `Promo code "${code}" was not found.`);
+        return;
+      }
+      setAppliedCoupon({ code: found.code, percent: found.discountPercent });
+      setCouponInput('');
+    } catch {
+      Alert.alert('Coupon Error', 'Could not verify promo code right now.');
+    }
+  };
 
   const handleCheckout = () => {
     Alert.alert(
       'Confirm Wavie Order',
-      `Place hoodie order for $${finalTotal.toFixed(2)}${isVip ? ' (VIP 15% off applied)' : ''}?`,
+      `Place hoodie order for $${finalTotal.toFixed(2)}${discountPercent > 0 ? ` (${discountPercent}% off applied)` : ''}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Place Order',
-          onPress: () => {
-            clearBag();
-            setOrderPlaced(true);
+          onPress: async () => {
+            setPlacing(true);
+            try {
+              if (process.env.EXPO_OS === 'web') {
+                await submitOrderRecord({
+                  customerEmail: user?.email || 'guest@wavie.store',
+                  customerName: user?.displayName || 'Guest Customer',
+                  total: Number(finalTotal.toFixed(2)),
+                  couponCode: appliedCoupon?.code ?? (isVip ? 'VIP15' : null),
+                  items: bag.map((b) => ({
+                    id: b.product.id,
+                    title: b.product.title,
+                    image: b.product.image,
+                    size: b.size,
+                    quantity: b.quantity,
+                    price: Number(b.product.price),
+                    primary_hex: b.product.primary_hex,
+                    primary_r: b.product.primary_r,
+                    primary_g: b.product.primary_g,
+                    primary_b: b.product.primary_b,
+                  })),
+                }).catch(() => {});
+              }
+              clearBag();
+              setAppliedCoupon(null);
+              setOrderPlaced(true);
+            } finally {
+              setPlacing(false);
+            }
           },
         },
       ]
@@ -197,13 +245,50 @@ export default function BagScreen() {
               borderTopColor: colors.border,
               gap: spacing.sm,
             }}>
-            {isVip ? (
+            <View style={{ flexDirection: 'row', gap: spacing.xs, alignItems: 'center' }}>
+              <TextInput
+                value={couponInput}
+                onChangeText={setCouponInput}
+                placeholder="Promo code (e.g. WAVIE15)"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="characters"
+                style={{
+                  flex: 1,
+                  height: 38,
+                  borderRadius: radius.sm,
+                  backgroundColor: colors.surfaceElevated,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  paddingHorizontal: spacing.sm + 2,
+                  color: colors.text,
+                  fontWeight: '700',
+                }}
+              />
+              <Pressable
+                onPress={handleApplyCoupon}
+                style={{
+                  paddingHorizontal: spacing.md,
+                  height: 38,
+                  borderRadius: radius.sm,
+                  backgroundColor: colors.accentTint,
+                  borderWidth: 1,
+                  borderColor: colors.accent,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                <Text style={[typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                  Apply
+                </Text>
+              </Pressable>
+            </View>
+
+            {discountPercent > 0 ? (
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
-                  ★ VIP Status Discount (15%)
+                  ★ {appliedCoupon ? `Coupon ${appliedCoupon.code}` : 'VIP Status'} Discount ({discountPercent}%)
                 </Text>
                 <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
-                  −${(bagSubtotal * 0.15).toFixed(2)}
+                  −${((bagSubtotal * discountPercent) / 100).toFixed(2)}
                 </Text>
               </View>
             ) : null}
@@ -213,7 +298,7 @@ export default function BagScreen() {
                 ${finalTotal.toFixed(2)}
               </Text>
             </View>
-            <BelliButton title="Complete Hoodie Order" onPress={handleCheckout} />
+            <BelliButton title="Complete Hoodie Order" loading={placing} onPress={handleCheckout} />
           </View>
         </>
       )}

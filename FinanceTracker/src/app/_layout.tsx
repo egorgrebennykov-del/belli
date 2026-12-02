@@ -29,7 +29,7 @@ const queryClient = new QueryClient({
 });
 
 function RootNavigator() {
-  const { isHydrated, isAuthenticated } = useAuth();
+  const { isHydrated, isAuthenticated, isPrivileged } = useAuth();
   const scheme = useColorScheme();
   const colors = belliPalette[scheme === 'dark' ? 'dark' : 'light'];
 
@@ -72,6 +72,13 @@ function RootNavigator() {
           <Stack.Screen
             name="product/edit/[id]"
             options={{ title: 'Edit Piece', presentation: 'modal' }}
+          />
+        </Stack.Protected>
+
+        <Stack.Protected guard={isPrivileged}>
+          <Stack.Screen
+            name="privileged/index"
+            options={{ title: 'Privileged Panel', headerBackTitle: 'Wavie Club' }}
           />
         </Stack.Protected>
       </Stack>
