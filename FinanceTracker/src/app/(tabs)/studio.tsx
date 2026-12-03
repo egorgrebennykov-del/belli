@@ -294,8 +294,7 @@ export default function CustomHoodieStudioScreen() {
         c.height = size;
         const ctx = c.getContext('2d');
         if (!ctx) return;
-        const pad = size * 0.02;
-        ctx.drawImage(img, pad, pad, size - pad * 2, size - pad * 2);
+        ctx.drawImage(img, 0, 0, size, size);
         hoodieMaskDataRef.current = ctx.getImageData(0, 0, size, size).data;
       } catch {
         hoodieMaskDataRef.current = null;
@@ -1096,31 +1095,37 @@ export default function CustomHoodieStudioScreen() {
   // Interactive Hoodie Canvas Column
   const canvasColumn = (
     <View style={{ alignItems: 'center', gap: spacing.sm, width: isWide ? canvasSize + 24 : '100%' }}>
-      {/* Top Quick Mode Bar */}
+      {/* Sleek Single-Row Segmented Toolbar (Zero emojis, zero wrapping) */}
       <View
         style={{
           flexDirection: 'row',
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-          gap: 6,
-          width: '100%',
+          alignItems: 'center',
+          backgroundColor: colors.surface,
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: colors.border,
+          padding: 4,
+          gap: 4,
+          width: canvasSize,
         }}>
         <Pressable
           onPress={() => setCanvasMode('select')}
           style={{
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            borderRadius: radius.pill,
-            backgroundColor: canvasMode === 'select' ? colors.accent : colors.surface,
-            borderWidth: 1,
-            borderColor: canvasMode === 'select' ? colors.accent : colors.border,
+            flex: 1,
+            height: 34,
+            borderRadius: radius.sm,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: canvasMode === 'select' ? colors.accent : 'transparent',
           }}>
           <Text
-            style={[
-              typography.caption,
-              { color: canvasMode === 'select' ? colors.onAccent : colors.text, fontWeight: '700' },
-            ]}>
-            ✋ Move / Select
+            numberOfLines={1}
+            style={{
+              fontSize: 13,
+              fontWeight: '600',
+              color: canvasMode === 'select' ? colors.onAccent : colors.textSecondary,
+            }}>
+            Select
           </Text>
         </Pressable>
 
@@ -1130,53 +1135,58 @@ export default function CustomHoodieStudioScreen() {
             setActiveTab('draw');
           }}
           style={{
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            borderRadius: radius.pill,
-            backgroundColor: canvasMode === 'draw' ? colors.gold : colors.surface,
-            borderWidth: 1,
-            borderColor: canvasMode === 'draw' ? colors.gold : colors.border,
+            flex: 1,
+            height: 34,
+            borderRadius: radius.sm,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: canvasMode === 'draw' ? colors.accent : 'transparent',
           }}>
           <Text
-            style={[
-              typography.caption,
-              { color: canvasMode === 'draw' ? '#141418' : colors.text, fontWeight: '700' },
-            ]}>
-            ✏️ Freehand Draw
+            numberOfLines={1}
+            style={{
+              fontSize: 13,
+              fontWeight: '600',
+              color: canvasMode === 'draw' ? colors.onAccent : colors.textSecondary,
+            }}>
+            Draw
           </Text>
         </Pressable>
 
         <Pressable
           onPress={() => setPosition((p) => (p === 'front' ? 'back' : 'front'))}
           style={{
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            borderRadius: radius.pill,
-            backgroundColor: colors.surface,
-            borderWidth: 1,
-            borderColor: colors.border,
+            flex: 1,
+            height: 34,
+            borderRadius: radius.sm,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.surfaceElevated,
           }}>
-          <Text style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
-            ↻ {position === 'front' ? 'Front' : 'Back'}
+          <Text
+            numberOfLines={1}
+            style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
+            {position === 'front' ? 'Front' : 'Back'}
           </Text>
         </Pressable>
 
-        {totalStrokesCount > 0 ? (
-          <Pressable
-            onPress={undoLastStroke}
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 7,
-              borderRadius: radius.pill,
-              backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.border,
-            }}>
-            <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
-              ↩ Undo
-            </Text>
-          </Pressable>
-        ) : null}
+        <Pressable
+          onPress={undoLastStroke}
+          disabled={totalStrokesCount === 0}
+          style={{
+            paddingHorizontal: 12,
+            height: 34,
+            borderRadius: radius.sm,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: totalStrokesCount === 0 ? 0.35 : 1,
+          }}>
+          <Text
+            numberOfLines={1}
+            style={{ fontSize: 13, fontWeight: '600', color: colors.textSecondary }}>
+            Undo
+          </Text>
+        </Pressable>
       </View>
 
       {/* Live Interactive Hoodie Stage */}
@@ -1194,14 +1204,14 @@ export default function CustomHoodieStudioScreen() {
           {
             width: canvasSize,
             height: canvasSize,
-            borderRadius: radius.xl,
+            borderRadius: radius.lg,
             backgroundColor: '#F3F4F6',
             overflow: 'hidden',
             position: 'relative',
             alignItems: 'center',
             justifyContent: 'center',
-            borderWidth: canvasMode === 'draw' ? 2 : 1,
-            borderColor: canvasMode === 'draw' ? colors.gold : colors.border,
+            borderWidth: 1.5,
+            borderColor: canvasMode === 'draw' ? colors.accent : colors.border,
           },
           process.env.EXPO_OS === 'web'
             ? ({
@@ -1449,8 +1459,8 @@ export default function CustomHoodieStudioScreen() {
         {/* If user has no draw layer yet and is actively drawing, preview activeStroke on top */}
         {!activeDrawLayer && activeStroke ? renderSvgStrokes([activeStroke]) : null}
 
-        {/* Inverted Hoodie Silhouette Cutout (Clips everything cleanly to the garment!) */}
-        <View pointerEvents="none" style={{ position: 'absolute', width: '96%', height: '96%' }}>
+        {/* Inverted Hoodie Silhouette Cutout (Edge-to-edge 100%, zero dark border gap!) */}
+        <View pointerEvents="none" style={{ position: 'absolute', width: '100%', height: '100%' }}>
           <Image
             source={
               position === 'front'
@@ -1458,12 +1468,12 @@ export default function CustomHoodieStudioScreen() {
                 : require('../../../assets/images/mockup/hoodie-back-cutout.png')
             }
             style={{ width: '100%', height: '100%' }}
-            contentFit="contain"
+            contentFit="cover"
           />
         </View>
 
         {/* Realistic Cotton Folds, Seams & Shadows ON TOP */}
-        <View pointerEvents="none" style={{ position: 'absolute', width: '96%', height: '96%' }}>
+        <View pointerEvents="none" style={{ position: 'absolute', width: '100%', height: '100%' }}>
           <Image
             source={
               position === 'front'
@@ -1471,7 +1481,7 @@ export default function CustomHoodieStudioScreen() {
                 : require('../../../assets/images/mockup/hoodie-back-shade.png')
             }
             style={{ width: '100%', height: '100%' }}
-            contentFit="contain"
+            contentFit="cover"
           />
         </View>
 
@@ -1643,49 +1653,49 @@ export default function CustomHoodieStudioScreen() {
             })()
           : null}
 
-        {/* Mode Hint Pill */}
+        {/* Minimal Corner Badge */}
         <View
           pointerEvents="none"
           style={{
             position: 'absolute',
             bottom: 10,
-            right: 12,
-            backgroundColor: 'rgba(11,10,16,0.78)',
+            right: 10,
+            backgroundColor: 'rgba(11,10,16,0.72)',
             paddingHorizontal: 10,
             paddingVertical: 4,
-            borderRadius: radius.pill,
+            borderRadius: radius.sm,
           }}>
-          <Text style={[typography.micro, { color: '#FAF7F2' }]}>
+          <Text style={{ fontSize: 11, fontWeight: '600', color: '#FAF7F2' }}>
             {canvasMode === 'draw'
-              ? `✏️ ${activeDrawLayer?.name || 'DRAWING'}`
-              : `${position.toUpperCase()} · ${selectedSize} · ${layers.length} LAYERS`}
+              ? activeDrawLayer?.name || 'Drawing'
+              : `${position === 'front' ? 'Front' : 'Back'} · ${selectedSize}`}
           </Text>
         </View>
       </View>
-
-      <Text style={[typography.micro, { color: colors.textSecondary, textAlign: 'center' }]}>
-        {canvasMode === 'draw'
-          ? 'Drawing strictly on the hoodie silhouette — switch layers in 📚 Layers to paint above or below photos/text'
-          : 'Tap any layer to select, drag it on the hoodie, or reorder z-index in 📚 Layers'}
-      </Text>
     </View>
   );
 
-  // 6-Tab Studio Tool Dock
+  // Clean 6-Tab Studio Tool Dock (Minimalist, Zero Emojis)
   const toolsColumn = (
-    <View style={{ flex: 1, gap: spacing.md }}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 6 }}>
+    <View style={{ flex: 1, gap: spacing.sm }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          backgroundColor: colors.surface,
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: colors.border,
+          padding: 4,
+          gap: 2,
+        }}>
         {(
           [
-            { id: 'layers', label: `📚 Layers (${layers.length})` },
-            { id: 'fabric', label: '🎨 Fabric' },
-            { id: 'draw', label: `✏️ Draw${totalStrokesCount ? ` (${totalStrokesCount})` : ''}` },
-            { id: 'text', label: `Aa Fonts${textCount ? ` (${textCount})` : ''}` },
-            { id: 'photos', label: `🖼 Photos${imageCount ? ` (${imageCount})` : ''}` },
-            { id: 'publish', label: '🚀 Publish / Buy' },
+            { id: 'layers', label: 'Layers' },
+            { id: 'fabric', label: 'Color' },
+            { id: 'draw', label: 'Draw' },
+            { id: 'text', label: 'Text' },
+            { id: 'photos', label: 'Photo' },
+            { id: 'publish', label: 'Save' },
           ] as Array<{ id: StudioTab; label: string }>
         ).map((tab) => {
           const active = activeTab === tab.id;
@@ -1698,30 +1708,32 @@ export default function CustomHoodieStudioScreen() {
                 else if (canvasMode === 'draw') setCanvasMode('select');
               }}
               style={{
-                paddingHorizontal: 13,
-                paddingVertical: 9,
-                borderRadius: radius.pill,
-                backgroundColor: active ? colors.accent : colors.surface,
-                borderWidth: 1,
-                borderColor: active ? colors.accent : colors.border,
+                flex: 1,
+                height: 36,
+                borderRadius: radius.sm,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: active ? colors.accent : 'transparent',
               }}>
               <Text
-                style={[
-                  typography.caption,
-                  { color: active ? colors.onAccent : colors.text, fontWeight: '700' },
-                ]}>
+                numberOfLines={1}
+                style={{
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: active ? colors.onAccent : colors.textSecondary,
+                }}>
                 {tab.label}
               </Text>
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
-      {/* TAB 0: UNIFIED LAYERS MANAGER (Create, Reorder ↑/↓, Show/Hide, Duplicate, Delete) */}
+      {/* TAB 0: UNIFIED LAYERS MANAGER */}
       {activeTab === 'layers' ? (
         <View style={cardStyle}>
           <Text style={[typography.cardTitle, { color: colors.text }]}>
-            📚 Layers Stack (Top = Front)
+            Layers ({layers.length})
           </Text>
           <Text style={[typography.caption, { color: colors.textSecondary }]}>
             Create new drawing, text, or photo layers and move them ↑ Up / ↓ Down to place anything
@@ -2184,52 +2196,72 @@ export default function CustomHoodieStudioScreen() {
       {/* TAB 2: FREEHAND DRAWING STUDIO */}
       {activeTab === 'draw' ? (
         <View style={cardStyle}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <Text style={[typography.cardTitle, { color: colors.text }]}>
-              ✏️ {activeDrawLayer?.name || 'Brush Studio'}
+              {activeDrawLayer?.name || 'Brush'}
             </Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <Pressable
                 onPress={createDrawLayer}
                 style={{
                   paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: radius.pill,
-                  backgroundColor: colors.warningTint,
+                  height: 30,
+                  borderRadius: radius.sm,
+                  backgroundColor: colors.surfaceElevated,
                   borderWidth: 1,
-                  borderColor: colors.gold,
+                  borderColor: colors.border,
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}>
-                <Text style={[typography.micro, { color: colors.gold }]}>+ New Layer</Text>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>+ Layer</Text>
               </Pressable>
               <Pressable
                 onPress={undoLastStroke}
                 style={{
                   paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: radius.pill,
+                  height: 30,
+                  borderRadius: radius.sm,
                   backgroundColor: colors.surfaceElevated,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}>
-                <Text style={[typography.micro, { color: colors.text }]}>↩ Undo</Text>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary }}>
+                  Undo
+                </Text>
               </Pressable>
               <Pressable
                 onPress={clearActiveDrawLayer}
                 style={{
                   paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: radius.pill,
+                  height: 30,
+                  borderRadius: radius.sm,
                   backgroundColor: colors.dangerTint,
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}>
-                <Text style={[typography.micro, { color: colors.danger }]}>Clear</Text>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.danger }}>Clear</Text>
               </Pressable>
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 6 }}>
+          {/* Clean Single-Line Segmented Brush Picker */}
+          <View
+            style={{
+              flexDirection: 'row',
+              backgroundColor: colors.surfaceElevated,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: colors.border,
+              padding: 3,
+              gap: 3,
+            }}>
             {(
               [
-                { id: 'marker', label: 'Smooth Marker' },
-                { id: 'airbrush', label: 'Soft Airbrush' },
-                { id: 'neon', label: '⚡ Neon Glow' },
+                { id: 'marker', label: 'Marker' },
+                { id: 'airbrush', label: 'Airbrush' },
+                { id: 'neon', label: 'Neon' },
               ] as Array<{ id: BrushStyle; label: string }>
             ).map((bs) => {
               const active = brushStyle === bs.id;
@@ -2239,18 +2271,19 @@ export default function CustomHoodieStudioScreen() {
                   onPress={() => setBrushStyle(bs.id)}
                   style={{
                     flex: 1,
-                    paddingVertical: 8,
-                    borderRadius: radius.pill,
+                    height: 34,
+                    borderRadius: radius.sm,
                     alignItems: 'center',
-                    backgroundColor: active ? colors.accent : colors.surfaceElevated,
-                    borderWidth: 1,
-                    borderColor: active ? colors.accent : colors.border,
+                    justifyContent: 'center',
+                    backgroundColor: active ? colors.accent : 'transparent',
                   }}>
                   <Text
-                    style={[
-                      typography.micro,
-                      { color: active ? colors.onAccent : colors.textSecondary },
-                    ]}>
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 13,
+                      fontWeight: '600',
+                      color: active ? colors.onAccent : colors.textSecondary,
+                    }}>
                     {bs.label}
                   </Text>
                 </Pressable>
@@ -2315,7 +2348,7 @@ export default function CustomHoodieStudioScreen() {
       {activeTab === 'text' ? (
         <View style={cardStyle}>
           <Text style={[typography.cardTitle, { color: colors.text }]}>
-            Aa Custom Typography ({HOODIE_FONTS.length} Fonts)
+            Typography ({HOODIE_FONTS.length} Fonts)
           </Text>
 
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
@@ -2498,7 +2531,7 @@ export default function CustomHoodieStudioScreen() {
       {activeTab === 'photos' ? (
         <View style={cardStyle}>
           <Text style={[typography.cardTitle, { color: colors.text }]}>
-            🖼 Add Your Photos ({imageCount})
+            Photos ({imageCount})
           </Text>
 
           <BelliButton title="+ Upload Photo from Device" onPress={handleUploadPhoto} />
@@ -2654,7 +2687,7 @@ export default function CustomHoodieStudioScreen() {
       {activeTab === 'publish' ? (
         <View style={cardStyle}>
           <Text style={[typography.cardTitle, { color: colors.text }]}>
-            🚀 Publish Design or Order for Yourself
+            Publish or Order
           </Text>
 
           <BelliInput

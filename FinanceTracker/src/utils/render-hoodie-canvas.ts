@@ -390,7 +390,7 @@ export async function renderHoodieToPngBase64(params: {
       : '/mockups/hoodie-back-cutout.png'
   );
   if (cutoutImg) {
-    ctx.drawImage(cutoutImg, 12, 12, size - 24, size - 24);
+    ctx.drawImage(cutoutImg, 0, 0, size, size);
   }
 
   // 7. Realistic Fabric Folds & Shadows ON TOP
@@ -400,7 +400,7 @@ export async function renderHoodieToPngBase64(params: {
       : '/mockups/hoodie-back-shade.png'
   );
   if (shadeImg) {
-    ctx.drawImage(shadeImg, 12, 12, size - 24, size - 24);
+    ctx.drawImage(shadeImg, 0, 0, size, size);
   }
 
   try {
