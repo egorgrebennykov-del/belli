@@ -212,11 +212,23 @@ export default function CustomHoodieStudioScreen() {
     startDist: number;
     startScaleOrSize: number;
   } | null>(null);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const canvasBoxRef = useRef<React.ComponentRef<typeof View>>(null);
   const canvasWinRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(
     null
   );
   const hoodieMaskDataRef = useRef<Uint8ClampedArray | null>(null);
+
+  const setNativeScrollLocked = (locked: boolean) => {
+    const sv = scrollViewRef.current as unknown as {
+      setNativeProps?: (props: { scrollEnabled: boolean }) => void;
+    } | null;
+    sv?.setNativeProps?.({ scrollEnabled: !locked });
+    if (process.env.EXPO_OS === 'web' && typeof document !== 'undefined') {
+      document.body.style.overflow = locked ? 'hidden' : '';
+      document.documentElement.style.overscrollBehavior = locked ? 'none' : '';
+    }
+  };
 
   const refreshCanvasMeasure = () => {
     const node = canvasBoxRef.current as unknown as {
@@ -230,6 +242,29 @@ export default function CustomHoodieStudioScreen() {
       });
     }
   };
+
+  // Synchronous non-passive touch blocker on Web so mobile browsers NEVER scroll while drawing/dragging on the hoodie!
+  useEffect(() => {
+    if (process.env.EXPO_OS !== 'web') return;
+    const el = canvasBoxRef.current as unknown as HTMLElement | null;
+    if (!el || typeof el.addEventListener !== 'function') return;
+    const preventScroll = (ev: TouchEvent) => {
+      if (canvasMode === 'draw' || isDrawingRef.current || transformGestureRef.current) {
+        ev.preventDefault();
+      }
+    };
+    el.addEventListener('touchstart', preventScroll, { passive: false });
+    el.addEventListener('touchmove', preventScroll, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', preventScroll);
+      el.removeEventListener('touchmove', preventScroll);
+    };
+  }, [canvasMode]);
+
+  useEffect(() => {
+    setNativeScrollLocked(canvasMode === 'draw' || isCanvasInteracting);
+    return () => setNativeScrollLocked(false);
+  }, [canvasMode, isCanvasInteracting]);
 
   // Publish / Marketplace / Bag settings
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
@@ -611,6 +646,7 @@ export default function CustomHoodieStudioScreen() {
 
   // Canvas pointer handlers (STRICTLY ON HOODIE ONLY!)
   const handleCanvasGrant = (e: GestureResponderEvent) => {
+    setNativeScrollLocked(true);
     refreshCanvasMeasure();
     const pt = getNormalizedPoint(e);
     if (!pt) return;
@@ -698,6 +734,7 @@ export default function CustomHoodieStudioScreen() {
     }
     transformGestureRef.current = null;
     setIsCanvasInteracting(false);
+    setNativeScrollLocked(canvasMode === 'draw');
   };
 
   // Add / Edit Photo Layer
@@ -2773,7 +2810,8 @@ export default function CustomHoodieStudioScreen() {
         style={{ flex: 1 }}
         behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
-          scrollEnabled={!isCanvasInteracting}
+          ref={scrollViewRef}
+          scrollEnabled={canvasMode !== 'draw' && !isCanvasInteracting}
           onScrollEndDrag={refreshCanvasMeasure}
           onMomentumScrollEnd={refreshCanvasMeasure}
           contentContainerStyle={{
