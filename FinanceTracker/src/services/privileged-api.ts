@@ -1,10 +1,10 @@
+import { getWavieApiBase } from '@/services/api-base';
 import { UserRole } from '@/services/nhost';
 import { CouponAction, normalizeCoupon, PromoCoupon } from '@/utils/coupons';
 import { PricingInput } from '@/utils/pricing';
 import { UserStatus } from '@/utils/roles';
 
-const API_BASE =
-  process.env.EXPO_PUBLIC_WAVIE_API_URL || 'http://localhost:8082';
+const API_BASE = getWavieApiBase();
 
 export interface PanelUser {
   id: string;

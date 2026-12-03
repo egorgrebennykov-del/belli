@@ -201,6 +201,7 @@ export default function CustomHoodieStudioScreen() {
   const [draftTextColor, setDraftTextColor] = useState<string>('#FAF7F2');
 
   // Direct hand manipulation state (Move / Rotate / Resize) + strict hoodie silhouette alpha mask
+  const [isCanvasInteracting, setIsCanvasInteracting] = useState(false);
   const transformGestureRef = useRef<{
     mode: 'move' | 'rotate' | 'resize';
     layerId: string;
@@ -212,7 +213,23 @@ export default function CustomHoodieStudioScreen() {
     startScaleOrSize: number;
   } | null>(null);
   const canvasBoxRef = useRef<React.ComponentRef<typeof View>>(null);
+  const canvasWinRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(
+    null
+  );
   const hoodieMaskDataRef = useRef<Uint8ClampedArray | null>(null);
+
+  const refreshCanvasMeasure = () => {
+    const node = canvasBoxRef.current as unknown as {
+      measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void;
+    } | null;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0 && height > 0) {
+          canvasWinRectRef.current = { x, y, width, height };
+        }
+      });
+    }
+  };
 
   // Publish / Marketplace / Bag settings
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
@@ -450,18 +467,40 @@ export default function CustomHoodieStudioScreen() {
     };
   };
 
-  // Convert pointer event to 0..100 coordinates
+  // Convert pointer/touch event to 0..100 coordinates (works on Desktop Mouse, Mobile Web Touch, AND Native iOS/Android!)
   const getNormalizedPoint = (e: GestureResponderEvent): { x: number; y: number } | null => {
     const ne = e.nativeEvent as unknown as {
       locationX?: number;
       locationY?: number;
+      pageX?: number;
+      pageY?: number;
       clientX?: number;
       clientY?: number;
+      touches?: Array<{ clientX?: number; clientY?: number; pageX?: number; pageY?: number }>;
+      changedTouches?: Array<{ clientX?: number; clientY?: number; pageX?: number; pageY?: number }>;
     };
-    if (ne.clientX != null && ne.clientY != null) {
-      const pt = clientToNormalized(ne.clientX, ne.clientY);
+
+    // 1. Mobile Web / Desktop Web: check touches[0] / changedTouches[0] / clientX
+    const touch = ne.touches?.[0] || ne.changedTouches?.[0];
+    const cx = touch?.clientX ?? ne.clientX;
+    const cy = touch?.clientY ?? ne.clientY;
+    if (cx != null && cy != null) {
+      const pt = clientToNormalized(cx, cy);
       if (pt) return pt;
     }
+
+    // 2. Native iOS / Android: use pageX/pageY against measured canvas window rect (zero child-view jumps!)
+    const px = touch?.pageX ?? ne.pageX;
+    const py = touch?.pageY ?? ne.pageY;
+    const winRect = canvasWinRectRef.current;
+    if (px != null && py != null && winRect && winRect.width > 0 && winRect.height > 0) {
+      return {
+        x: Math.max(0, Math.min(100, ((px - winRect.x) / winRect.width) * 100)),
+        y: Math.max(0, Math.min(100, ((py - winRect.y) / winRect.height) * 100)),
+      };
+    }
+
+    // 3. Fallback: locationX/locationY
     if (ne.locationX != null && ne.locationY != null && canvasSize > 0) {
       return {
         x: Math.max(0, Math.min(100, (ne.locationX / canvasSize) * 100)),
@@ -528,6 +567,8 @@ export default function CustomHoodieStudioScreen() {
   ) => {
     setSelectedLayerId(layer.id);
     setCanvasMode('select');
+    setIsCanvasInteracting(true);
+    refreshCanvasMeasure();
     const cx = layer.data.x;
     const cy = layer.data.y;
     transformGestureRef.current = {
@@ -541,28 +582,41 @@ export default function CustomHoodieStudioScreen() {
       startScaleOrSize: layer.kind === 'image' ? layer.data.scale : layer.data.size,
     };
 
-    // On Web, track smoothly on window so rotating/resizing never drops even outside the handle!
+    // On Web (desktop & mobile browsers), track smoothly on window so rotating/resizing never drops!
     if (process.env.EXPO_OS === 'web' && typeof window !== 'undefined') {
-      const onMove = (ev: PointerEvent) => {
+      const onPointerMove = (ev: PointerEvent) => {
         const nextPt = clientToNormalized(ev.clientX, ev.clientY);
         if (nextPt) applyTransformAtPoint(nextPt);
       };
-      const onUp = () => {
-        transformGestureRef.current = null;
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
+      const onTouchMove = (ev: TouchEvent) => {
+        const t = ev.touches?.[0];
+        if (!t) return;
+        const nextPt = clientToNormalized(t.clientX, t.clientY);
+        if (nextPt) applyTransformAtPoint(nextPt);
       };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
+      const onEnd = () => {
+        transformGestureRef.current = null;
+        setIsCanvasInteracting(false);
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('touchmove', onTouchMove);
+        window.removeEventListener('touchend', onEnd);
+      };
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('touchmove', onTouchMove, { passive: true });
+      window.addEventListener('touchend', onEnd);
     }
   };
 
   // Canvas pointer handlers (STRICTLY ON HOODIE ONLY!)
   const handleCanvasGrant = (e: GestureResponderEvent) => {
+    refreshCanvasMeasure();
     const pt = getNormalizedPoint(e);
     if (!pt) return;
 
     if (canvasMode === 'draw') {
+      setIsCanvasInteracting(true);
       if (!isPointInsideHoodie(pt.x, pt.y)) {
         isDrawingRef.current = true;
         setActiveStroke(null);
@@ -643,6 +697,7 @@ export default function CustomHoodieStudioScreen() {
       });
     }
     transformGestureRef.current = null;
+    setIsCanvasInteracting(false);
   };
 
   // Add / Edit Photo Layer
@@ -882,7 +937,76 @@ export default function CustomHoodieStudioScreen() {
   } as const;
 
   const renderSvgStrokes = (strokeList: DrawStroke[]) => {
-    if (process.env.EXPO_OS !== 'web' || strokeList.length === 0) return null;
+    if (strokeList.length === 0) return null;
+
+    // Native iOS / Android renderer (pure View segments so freehand drawing works on EVERY phone!)
+    if (process.env.EXPO_OS !== 'web') {
+      return (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+          {strokeList.map((stk) => {
+            const thickness = Math.max(2, (stk.width / 100) * canvasSize);
+            const pts = stk.points;
+            if (pts.length === 0) return null;
+            return (
+              <React.Fragment key={stk.id}>
+                {pts.length === 1 ? (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      left: (pts[0].x / 100) * canvasSize - thickness / 2,
+                      top: (pts[0].y / 100) * canvasSize - thickness / 2,
+                      width: thickness,
+                      height: thickness,
+                      borderRadius: thickness / 2,
+                      backgroundColor: stk.color,
+                      opacity: stk.opacity,
+                    }}
+                  />
+                ) : (
+                  pts.slice(1).map((p2, idx) => {
+                    const p1 = pts[idx];
+                    const x1 = (p1.x / 100) * canvasSize;
+                    const y1 = (p1.y / 100) * canvasSize;
+                    const x2 = (p2.x / 100) * canvasSize;
+                    const y2 = (p2.y / 100) * canvasSize;
+                    const dx = x2 - x1;
+                    const dy = y2 - y1;
+                    const len = Math.max(1, Math.hypot(dx, dy));
+                    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+                    const midX = (x1 + x2) / 2;
+                    const midY = (y1 + y2) / 2;
+                    return (
+                      <View
+                        key={`${stk.id}-${idx}`}
+                        style={{
+                          position: 'absolute',
+                          left: midX - (len + thickness) / 2,
+                          top: midY - thickness / 2,
+                          width: len + thickness,
+                          height: thickness,
+                          borderRadius: thickness / 2,
+                          backgroundColor: stk.style === 'neon' ? '#FFFFFF' : stk.color,
+                          borderWidth: stk.style === 'neon' ? Math.max(1.5, thickness * 0.28) : 0,
+                          borderColor: stk.color,
+                          opacity: stk.opacity,
+                          transform: [{ rotate: `${angle}deg` }],
+                          shadowColor: stk.style !== 'marker' ? stk.color : 'transparent',
+                          shadowOpacity: stk.style !== 'marker' ? 0.9 : 0,
+                          shadowRadius: stk.style === 'neon' ? 10 : stk.style === 'airbrush' ? 6 : 0,
+                        }}
+                      />
+                    );
+                  })
+                )}
+              </React.Fragment>
+            );
+          })}
+        </View>
+      );
+    }
+
     return (
       <View
         pointerEvents="none"
@@ -1021,8 +1145,10 @@ export default function CustomHoodieStudioScreen() {
       {/* Live Interactive Hoodie Stage */}
       <View
         ref={canvasBoxRef}
+        onLayout={refreshCanvasMeasure}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
         onResponderGrant={handleCanvasGrant}
         onResponderMove={handleCanvasMove}
         onResponderRelease={handleCanvasRelease}
@@ -1361,12 +1487,15 @@ export default function CustomHoodieStudioScreen() {
                   {/* Center Drag Area */}
                   <View
                     onStartShouldSetResponder={() => true}
+                    onMoveShouldSetResponder={() => true}
+                    onResponderTerminationRequest={() => false}
                     onResponderGrant={(e) => {
                       const pt = getNormalizedPoint(e);
                       if (pt) startLayerGesture('move', selectedLayer, pt);
                     }}
                     onResponderMove={handleCanvasMove}
                     onResponderRelease={handleCanvasRelease}
+                    onResponderTerminate={handleCanvasRelease}
                     style={[
                       { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
                       process.env.EXPO_OS === 'web'
@@ -1390,21 +1519,24 @@ export default function CustomHoodieStudioScreen() {
                   />
                   <View
                     onStartShouldSetResponder={() => true}
+                    onMoveShouldSetResponder={() => true}
+                    onResponderTerminationRequest={() => false}
                     onResponderGrant={(e) => {
                       const pt = getNormalizedPoint(e);
                       if (pt) startLayerGesture('rotate', selectedLayer, pt);
                     }}
                     onResponderMove={handleCanvasMove}
                     onResponderRelease={handleCanvasRelease}
+                    onResponderTerminate={handleCanvasRelease}
                     style={[
                       {
                         position: 'absolute',
-                        top: -36,
+                        top: -40,
                         left: '50%',
-                        marginLeft: -14,
-                        width: 28,
-                        height: 28,
-                        borderRadius: 14,
+                        marginLeft: -17,
+                        width: 34,
+                        height: 34,
+                        borderRadius: 17,
                         backgroundColor: colors.gold,
                         borderWidth: 2,
                         borderColor: '#141418',
@@ -1415,26 +1547,29 @@ export default function CustomHoodieStudioScreen() {
                         ? ({ cursor: 'grab' } as Record<string, unknown>)
                         : null,
                     ]}>
-                    <Text style={{ color: '#141418', fontSize: 14, fontWeight: '900' }}>↻</Text>
+                    <Text style={{ color: '#141418', fontSize: 16, fontWeight: '900' }}>↻</Text>
                   </View>
 
                   {/* Bottom-Right ⤢ Resize Handle */}
                   <View
                     onStartShouldSetResponder={() => true}
+                    onMoveShouldSetResponder={() => true}
+                    onResponderTerminationRequest={() => false}
                     onResponderGrant={(e) => {
                       const pt = getNormalizedPoint(e);
                       if (pt) startLayerGesture('resize', selectedLayer, pt);
                     }}
                     onResponderMove={handleCanvasMove}
                     onResponderRelease={handleCanvasRelease}
+                    onResponderTerminate={handleCanvasRelease}
                     style={[
                       {
                         position: 'absolute',
-                        bottom: -13,
-                        right: -13,
-                        width: 26,
-                        height: 26,
-                        borderRadius: 13,
+                        bottom: -16,
+                        right: -16,
+                        width: 32,
+                        height: 32,
+                        borderRadius: 16,
                         backgroundColor: colors.accent,
                         borderWidth: 2,
                         borderColor: '#FAF7F2',
@@ -1445,7 +1580,7 @@ export default function CustomHoodieStudioScreen() {
                         ? ({ cursor: 'nwse-resize' } as Record<string, unknown>)
                         : null,
                     ]}>
-                    <Text style={{ color: '#FAF7F2', fontSize: 13, fontWeight: '900' }}>⤢</Text>
+                    <Text style={{ color: '#FAF7F2', fontSize: 15, fontWeight: '900' }}>⤢</Text>
                   </View>
 
                   {/* Top-Right ✕ Quick Delete Handle */}
@@ -2638,6 +2773,9 @@ export default function CustomHoodieStudioScreen() {
         style={{ flex: 1 }}
         behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
+          scrollEnabled={!isCanvasInteracting}
+          onScrollEndDrag={refreshCanvasMeasure}
+          onMomentumScrollEnd={refreshCanvasMeasure}
           contentContainerStyle={{
             padding: spacing.md,
             gap: spacing.md,

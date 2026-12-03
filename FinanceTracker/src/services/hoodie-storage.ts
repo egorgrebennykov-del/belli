@@ -1,8 +1,8 @@
+import { getWavieApiBase } from '@/services/api-base';
 import { BoutiqueProduct } from '@/services/nhost';
 import { HoodieObjectLayer } from '@/utils/ai-designer';
 
-const API_BASE =
-  process.env.EXPO_PUBLIC_WAVIE_API_URL || 'http://localhost:8082';
+const API_BASE = getWavieApiBase();
 
 export interface SaveCustomHoodiePayload {
   title: string;
