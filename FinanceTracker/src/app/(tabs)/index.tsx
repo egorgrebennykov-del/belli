@@ -172,7 +172,7 @@ export default function BoutiqueScreen() {
                     Design Your Own or Shop Community Drops
                   </Text>
                   <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                    Publish your custom hoodie in Studio and earn 10–25% royalty straight to your
+                    Publish your custom hoodie in Studio and earn 10% royalty straight to your
                     account on every sale.
                   </Text>
                 </View>

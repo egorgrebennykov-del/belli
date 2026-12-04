@@ -431,7 +431,7 @@ const server = http.createServer(async (req, res) => {
           creator_id: body.creator_id ?? null,
           creator_username: body.creator_username ?? 'community',
           creator_name: body.creator_name ?? 'Wavie Creator',
-          royalty_percent: Math.max(0, Math.min(35, Number(body.royalty_percent) || 0)),
+          royalty_percent: body.is_community_design !== false ? 10 : 0,
           is_community_design: body.is_community_design !== false,
           sales_count: 0,
           created_at: new Date().toISOString(),
@@ -584,7 +584,7 @@ const server = http.createServer(async (req, res) => {
 
           for (const item of orderItems) {
             const creatorId = item.creatorId ? String(item.creatorId) : null;
-            const royaltyPercent = Number(item.royaltyPercent) || 0;
+            const royaltyPercent = Number(item.royaltyPercent) > 0 ? 10 : 0;
             if (!creatorId || royaltyPercent <= 0) continue;
             const qty = Math.max(1, Number(item.quantity) || 1);
             const saleAmount = Number((Number(item.price) * qty).toFixed(2));

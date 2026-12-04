@@ -277,7 +277,7 @@ export default function CustomHoodieStudioScreen() {
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
   const [selectedSize, setSelectedSize] = useState<string>('M');
   const [retailPrice, setRetailPrice] = useState<string>('35');
-  const [royaltyPercent, setRoyaltyPercent] = useState<number>(15);
+  const royaltyPercent = 10;
   const [syncError, setSyncError] = useState<string | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
 
@@ -2845,40 +2845,26 @@ export default function CustomHoodieStudioScreen() {
                 onChangeText={setRetailPrice}
               />
             </View>
-            <View style={{ flex: 2, gap: 6 }}>
-              <Text style={[typography.micro, { color: colors.gold }]}>
-                YOUR ROYALTY (+
-                {(((Number(retailPrice.replace(',', '.')) || 35) * royaltyPercent) / 100).toFixed(2)}{' '}
-                € / SALE)
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {[10, 15, 20, 25].map((pct) => (
-                  <Pressable
-                    key={pct}
-                    onPress={() => setRoyaltyPercent(pct)}
-                    style={{
-                      flex: 1,
-                      height: 44,
-                      borderRadius: radius.md,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor:
-                        royaltyPercent === pct ? colors.warningTint : colors.surfaceElevated,
-                      borderWidth: 1,
-                      borderColor: royaltyPercent === pct ? colors.gold : colors.border,
-                    }}>
-                    <Text
-                      style={[
-                        typography.caption,
-                        {
-                          color: royaltyPercent === pct ? colors.gold : colors.textSecondary,
-                          fontWeight: '700',
-                        },
-                      ]}>
-                      {pct}%
-                    </Text>
-                  </Pressable>
-                ))}
+            <View style={{ flex: 1.4, gap: 6 }}>
+              <Text style={[typography.micro, { color: colors.gold }]}>CREATOR ROYALTY (FIXED)</Text>
+              <View
+                style={{
+                  height: 44,
+                  borderRadius: radius.md,
+                  paddingHorizontal: spacing.sm,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: colors.warningTint,
+                  borderWidth: 1,
+                  borderColor: colors.gold,
+                }}>
+                <Text
+                  style={[
+                    typography.caption,
+                    { color: colors.gold, fontWeight: '700' },
+                  ]}>
+                  10% (+{(((Number(retailPrice.replace(',', '.')) || 35) * 10) / 100).toFixed(2)} € / sale)
+                </Text>
               </View>
             </View>
           </View>

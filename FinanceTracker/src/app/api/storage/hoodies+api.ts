@@ -167,7 +167,7 @@ export async function POST(request: Request) {
       creator_id: body.creator_id ?? null,
       creator_username: body.creator_username ?? 'community',
       creator_name: body.creator_name ?? 'Wavie Creator',
-      royalty_percent: Math.max(5, Math.min(35, Number(body.royalty_percent) || 15)),
+      royalty_percent: body.is_community_design !== false ? 10 : 0,
       is_community_design: body.is_community_design !== false,
       sales_count: 0,
       created_at: new Date().toISOString(),
