@@ -243,7 +243,7 @@ export default function CustomHoodieStudioScreen() {
     }
   };
 
-  // Synchronous non-passive touch blocker on Web so mobile browsers NEVER scroll while drawing/dragging on the hoodie!
+  // Synchronous non-passive touch blocker ONLY on the hoodie canvas itself while drawing/dragging
   useEffect(() => {
     if (process.env.EXPO_OS !== 'web') return;
     const el = canvasBoxRef.current as unknown as HTMLElement | null;
@@ -261,10 +261,12 @@ export default function CustomHoodieStudioScreen() {
     };
   }, [canvasMode]);
 
+  // Lock ScrollView ONLY while the finger is actively drawing/dragging on the hoodie;
+  // lifting the finger immediately restores normal page scrolling!
   useEffect(() => {
-    setNativeScrollLocked(canvasMode === 'draw' || isCanvasInteracting);
+    setNativeScrollLocked(isCanvasInteracting);
     return () => setNativeScrollLocked(false);
-  }, [canvasMode, isCanvasInteracting]);
+  }, [isCanvasInteracting]);
 
   // Publish / Marketplace / Bag settings
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
@@ -733,7 +735,7 @@ export default function CustomHoodieStudioScreen() {
     }
     transformGestureRef.current = null;
     setIsCanvasInteracting(false);
-    setNativeScrollLocked(canvasMode === 'draw');
+    setNativeScrollLocked(false);
   };
 
   // Add / Edit Photo Layer
@@ -1193,6 +1195,12 @@ export default function CustomHoodieStudioScreen() {
       <View
         ref={canvasBoxRef}
         onLayout={refreshCanvasMeasure}
+        onTouchStart={() => {
+          setNativeScrollLocked(true);
+          setIsCanvasInteracting(true);
+        }}
+        onTouchEnd={handleCanvasRelease}
+        onTouchCancel={handleCanvasRelease}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
@@ -2844,7 +2852,7 @@ export default function CustomHoodieStudioScreen() {
         behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scrollViewRef}
-          scrollEnabled={canvasMode !== 'draw' && !isCanvasInteracting}
+          scrollEnabled={!isCanvasInteracting}
           onScrollEndDrag={refreshCanvasMeasure}
           onMomentumScrollEnd={refreshCanvasMeasure}
           contentContainerStyle={{
