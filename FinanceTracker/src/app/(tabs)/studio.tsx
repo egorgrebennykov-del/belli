@@ -980,6 +980,7 @@ export default function CustomHoodieStudioScreen() {
         artwork_scale: firstPhotoData?.scale ?? 1,
         selected_size: selectedSize,
         objects_json: textObjects,
+        layers,
         hoodieImageBase64,
         artworkBase64: firstPhotoData?.base64,
         artworkUrl: firstPhotoData?.base64 ? undefined : firstPhotoData?.uri ?? null,

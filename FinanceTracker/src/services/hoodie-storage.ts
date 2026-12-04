@@ -1,6 +1,6 @@
 import { getWavieApiBase } from '@/services/api-base';
 import { BoutiqueProduct } from '@/services/nhost';
-import { HoodieObjectLayer } from '@/utils/ai-designer';
+import { HoodieObjectLayer, StudioLayer } from '@/utils/ai-designer';
 
 const API_BASE = getWavieApiBase();
 
@@ -27,6 +27,7 @@ export interface SaveCustomHoodiePayload {
   artwork_scale: number;
   selected_size: string;
   objects_json: HoodieObjectLayer[];
+  layers?: StudioLayer[];
   hoodieImageBase64?: string;
   artworkBase64?: string;
   artworkUrl?: string | null;

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -248,10 +249,40 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const url = new URL(req.url || '/', `http://localhost:${PORT}`);
+  const reqOrigin = `http://${req.headers.host || `localhost:${PORT}`}`;
+  const url = new URL(req.url || '/', reqOrigin);
   const pathname = url.pathname;
 
   try {
+    // CORS-safe Image Proxy for Web Canvas export (/api/proxy-image?url=...)
+    if (pathname === '/api/proxy-image' && req.method === 'GET') {
+      const target = url.searchParams.get('url');
+      if (!target || !/^https?:\/\//i.test(target)) {
+        return sendJson(res, 400, { error: 'Invalid url parameter' });
+      }
+      try {
+        const upstream = await fetch(target);
+        if (!upstream.ok) {
+          res.writeHead(upstream.status, { 'Access-Control-Allow-Origin': '*' });
+          res.end('Upstream fetch failed');
+          return;
+        }
+        const contentType = upstream.headers.get('content-type') || 'image/png';
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=3600',
+        });
+        res.end(buf);
+        return;
+      } catch (err) {
+        res.writeHead(502, { 'Access-Control-Allow-Origin': '*' });
+        res.end(err instanceof Error ? err.message : 'Proxy fetch error');
+        return;
+      }
+    }
+
     // Static storage files (/storage/hoodies/...)
     if (pathname.startsWith('/storage/')) {
       const safeRel = pathname.replace(/^\/storage\//, '').replace(/\.\./g, '');
@@ -294,7 +325,7 @@ const server = http.createServer(async (req, res) => {
           try {
             const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
             if (meta.image && meta.image.startsWith('/storage/')) {
-              meta.image = `http://localhost:${PORT}${meta.image}`;
+              meta.image = `${reqOrigin}${meta.image}`;
             }
             if (singleId && meta.id === singleId) {
               return sendJson(res, 200, { product: meta });
@@ -316,12 +347,47 @@ const server = http.createServer(async (req, res) => {
         fs.mkdirSync(designDir, { recursive: true });
 
         let hoodiePublicPath = `/storage/hoodies/${designId}/hoodie.png`;
+        const hoodieOutPath = path.join(designDir, 'hoodie.png');
         if (body.hoodieImageBase64) {
           const clean = String(body.hoodieImageBase64).replace(/^data:image\/[\w+.-]+;base64,/, '');
-          fs.writeFileSync(path.join(designDir, 'hoodie.png'), Buffer.from(clean, 'base64'));
+          fs.writeFileSync(hoodieOutPath, Buffer.from(clean, 'base64'));
         } else {
-          hoodiePublicPath =
-            'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=800&q=80';
+          // Server-side render (e.g. saved from iOS/Android Expo Go or fallback when Web canvas was unavailable)
+          const specPath = path.join(designDir, 'render-spec.json');
+          const specData = {
+            primary_hex: body.primary_hex || '#141418',
+            secondary_hex: body.secondary_hex || null,
+            color_mode: body.color_mode || 'solid',
+            gradient_angle: Number(body.gradient_angle) || 135,
+            print_side: body.print_side === 'back' ? 'back' : 'front',
+            layers: Array.isArray(body.layers) ? body.layers : [],
+          };
+          fs.writeFileSync(specPath, JSON.stringify(specData), 'utf8');
+          try {
+            execFileSync(
+              'powershell',
+              [
+                '-NoProfile',
+                '-ExecutionPolicy',
+                'Bypass',
+                '-File',
+                path.join(__dirname, 'render-hoodie-server.ps1'),
+                '-SpecPath',
+                specPath,
+                '-MockupsDir',
+                path.join(ROOT_DIR, 'public', 'mockups'),
+                '-OutPath',
+                hoodieOutPath,
+              ],
+              { timeout: 25000, stdio: 'pipe' }
+            );
+          } catch (renderErr) {
+            console.error('[Wavie API] Server hoodie render failed:', renderErr?.message || renderErr);
+          }
+          if (!fs.existsSync(hoodieOutPath)) {
+            hoodiePublicPath =
+              'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=800&q=80';
+          }
         }
 
         let artworkPublicPath = null;
@@ -375,7 +441,7 @@ const server = http.createServer(async (req, res) => {
         const responseProduct = {
           ...record,
           image: record.image.startsWith('/storage/')
-            ? `http://localhost:${PORT}${record.image}`
+            ? `${reqOrigin}${record.image}`
             : record.image,
         };
         return sendJson(res, 201, {

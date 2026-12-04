@@ -1,3 +1,4 @@
+import { getWavieApiBase } from '@/services/api-base';
 import {
   DrawStroke,
   getFontDef,
@@ -10,11 +11,22 @@ import {
 
 function loadBrowserImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
+    let resolvedSrc = src;
+    const apiBase = getWavieApiBase();
+    const isExternalHttp = /^https?:\/\//i.test(src);
+    const sameOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? src.startsWith(window.location.origin)
+        : false;
+    if (isExternalHttp && !sameOrigin && !src.startsWith(apiBase)) {
+      resolvedSrc = `${apiBase}/api/proxy-image?url=${encodeURIComponent(src)}`;
+    }
+
     const img = new window.Image();
     img.crossOrigin = 'Anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = src;
+    img.src = resolvedSrc;
   });
 }
 
@@ -96,7 +108,12 @@ async function drawSingleImageLayer(
   size: number,
   layer: HoodieImageLayer
 ) {
-  const artImg = await loadBrowserImage(layer.uri);
+  const preferredSrc = layer.base64
+    ? layer.base64.startsWith('data:')
+      ? layer.base64
+      : `data:image/png;base64,${layer.base64}`
+    : layer.uri;
+  const artImg = await loadBrowserImage(preferredSrc);
   if (!artImg) return;
 
   const opacity = Math.max(0.05, Math.min(1, layer.opacity ?? 1));
