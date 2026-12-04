@@ -27,7 +27,7 @@ export function ProductCard({
       asChild>
       <Pressable
         style={({ pressed }) => ({
-          flex: 1,
+          width: '100%',
           backgroundColor: colors.surface,
           borderRadius: radius.lg,
           borderCurve: 'continuous',

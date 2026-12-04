@@ -138,7 +138,7 @@ export default function BoutiqueScreen() {
             gap: spacing.md,
             flexGrow: 1,
           }}
-          columnWrapperStyle={{ gap: spacing.md }}
+          columnWrapperStyle={{ justifyContent: 'space-between' }}
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
@@ -181,11 +181,13 @@ export default function BoutiqueScreen() {
             </View>
           }
           renderItem={({ item }) => (
-            <ProductCard
-              product={item}
-              isFavorite={favoriteIds.includes(item.id)}
-              onToggleFavorite={toggleFavorite}
-            />
+            <View style={{ width: '48.2%' }}>
+              <ProductCard
+                product={item}
+                isFavorite={favoriteIds.includes(item.id)}
+                onToggleFavorite={toggleFavorite}
+              />
+            </View>
           )}
           ListEmptyComponent={
             <BelliStateView
