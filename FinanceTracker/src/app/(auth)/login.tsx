@@ -166,13 +166,6 @@ export default function LoginScreen() {
                 </Pressable>
               </Link>
             </View>
-            <Link href="/(tabs)" asChild>
-              <Pressable hitSlop={8}>
-                <Text style={[typography.caption, { color: colors.textMuted }]}>
-                  Continue as guest →
-                </Text>
-              </Pressable>
-            </Link>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

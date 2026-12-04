@@ -53,29 +53,31 @@ function RootNavigator() {
           headerShadowVisible: false,
           contentStyle: { backgroundColor: colors.background },
         }}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="product/[id]"
-          options={{ title: 'Piece Details', headerBackTitle: 'Boutique' }}
-        />
-        <Stack.Screen
-          name="collection/[slug]"
-          options={{ title: 'Collection' }}
-        />
-        <Stack.Screen
-          name="product/manage"
-          options={{ title: 'New Hoodie', presentation: 'modal' }}
-        />
-        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Protected guard={!isAuthenticated}>
+          <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        </Stack.Protected>
 
         <Stack.Protected guard={isAuthenticated}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="product/[id]"
+            options={{ title: 'Piece Details', headerBackTitle: 'Boutique' }}
+          />
+          <Stack.Screen
+            name="collection/[slug]"
+            options={{ title: 'Collection' }}
+          />
+          <Stack.Screen
+            name="product/manage"
+            options={{ title: 'New Hoodie', presentation: 'modal' }}
+          />
           <Stack.Screen
             name="product/edit/[id]"
             options={{ title: 'Edit Piece', presentation: 'modal' }}
           />
         </Stack.Protected>
 
-        <Stack.Protected guard={isPrivileged}>
+        <Stack.Protected guard={isAuthenticated && isPrivileged}>
           <Stack.Screen
             name="privileged"
             options={{ title: 'Privileged Panel', headerBackTitle: 'Wavie Club' }}
