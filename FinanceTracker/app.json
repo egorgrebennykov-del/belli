@@ -4,11 +4,12 @@
     "slug": "wavie",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/wavie-logo.png",
+    "icon": "./assets/images/wavie-icon-square.png",
     "scheme": "wavie",
     "userInterfaceStyle": "dark",
     "ios": {
       "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.egorgrebennykov.wavie",
       "infoPlist": {
         "NSCameraUsageDescription": "Wavie uses the camera to photograph hoodies and your profile avatar.",
         "NSPhotoLibraryUsageDescription": "Wavie uses your photo library to upload hoodie photos and your profile avatar.",
@@ -16,9 +17,10 @@
       }
     },
     "android": {
+      "package": "com.egorgrebennykov.wavie",
       "adaptiveIcon": {
         "backgroundColor": "#0B0A10",
-        "foregroundImage": "./assets/images/wavie-logo.png",
+        "foregroundImage": "./assets/images/wavie-icon-square.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -30,7 +32,13 @@
     },
     "extra": {
       "router": {
-        "apiRoutes": true
+        "apiRoutes": true,
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "3b04274b-f5ff-424f-920c-701994227c91"
       }
     },
     "plugins": [
@@ -43,11 +51,13 @@
           "image": "./assets/images/wavie-logo.png",
           "imageWidth": 200
         }
-      ]
+      ],
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": false
-    }
+    },
+    "owner": "egor08"
   }
 }
