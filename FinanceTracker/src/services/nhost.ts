@@ -279,7 +279,7 @@ export async function fetchNhostProducts(
   search: string = ''
 ): Promise<BoutiqueProduct[]> {
   // Wavie sells exclusively user-designed / community-published hoodies (no generic stock catalog).
-  const storedCustom = process.env.EXPO_OS === 'web' ? await fetchStoredHoodies() : [];
+  const storedCustom = await fetchStoredHoodies();
   const publishedCommunity = storedCustom.filter((p) => p.is_community_design !== false);
   return filterList(publishedCommunity, category, search);
 }
@@ -292,7 +292,7 @@ export async function fetchNhostProductById(
     return WAVIE_HOODIES.find((item) => item.id === id) ?? null;
   }
 
-  if (id.startsWith('custom-') && process.env.EXPO_OS === 'web') {
+  if (id.startsWith('custom-')) {
     const stored = await fetchStoredHoodieById(id);
     if (stored) return stored;
   }
