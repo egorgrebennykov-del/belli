@@ -12,7 +12,7 @@ import { deleteStoredHoodie } from '@/services/hoodie-storage';
 import { deleteNhostProduct, fetchNhostProductById } from '@/services/nhost';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 
-const SIZES = ['XS', 'S', 'M', 'L', 'XL'] as const;
+const SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'] as const;
 
 export default function ProductDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,7 +38,7 @@ export default function ProductDetailsScreen() {
 
   const deleteMutation = useMutation({
     mutationFn: () => {
-      if (String(id).startsWith('custom-') && process.env.EXPO_OS === 'web') {
+      if (String(id).startsWith('custom-')) {
         return deleteStoredHoodie(String(id));
       }
       if (!accessToken) throw new Error('Authentication required');
@@ -107,11 +107,11 @@ export default function ProductDetailsScreen() {
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: spacing.xxl, gap: spacing.lg }}>
-        <View style={{ backgroundColor: colors.surfaceElevated }}>
+        <View style={{ backgroundColor: '#F4F4F6' }}>
           <Image
             source={{ uri: product.image }}
-            style={{ width: '100%', aspectRatio: 0.92 }}
-            contentFit="cover"
+            style={{ width: '100%', aspectRatio: 1 }}
+            contentFit="contain"
             transition={250}
           />
         </View>
@@ -183,7 +183,7 @@ export default function ProductDetailsScreen() {
             <Text style={[typography.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
               Select Size
             </Text>
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
               {SIZES.map((size) => {
                 const active = selectedSize === size;
                 return (
@@ -270,7 +270,7 @@ export default function ProductDetailsScreen() {
           ) : null}
 
           {isAuthenticated ? (
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
               <BelliButton
                 title="Edit Piece"
                 variant="secondary"

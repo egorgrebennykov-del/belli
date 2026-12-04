@@ -954,8 +954,8 @@ export default function CustomHoodieStudioScreen() {
 
       const description =
         mode === 'publish'
-          ? `Creator Hoodie by @${creatorUsername} (${royaltyPercent}% royalty). ${selectedSize}, ${position}, ${colorSummary}. ${layers.length} custom layer(s).`
-          : `Personal Custom Hoodie (${selectedSize}, ${position}, ${colorSummary}). ${layers.length} custom layer(s).`;
+          ? `Creator Hoodie by @${creatorUsername} (${royaltyPercent}% royalty). All sizes (XS–XXL), ${position}, ${colorSummary}. ${layers.length} custom layer(s).`
+          : `Personal Custom Hoodie (${position}, ${colorSummary}). ${layers.length} custom layer(s).`;
 
       const saved = await saveHoodieToProjectStorage({
         title: title.trim() || 'Custom Wavie Hoodie',
@@ -978,7 +978,7 @@ export default function CustomHoodieStudioScreen() {
         artwork_x: firstPhotoData?.x ?? 50,
         artwork_y: firstPhotoData?.y ?? 46,
         artwork_scale: firstPhotoData?.scale ?? 1,
-        selected_size: selectedSize,
+        selected_size: mode === 'publish' ? 'ALL' : 'M',
         objects_json: textObjects,
         layers,
         hoodieImageBase64,
@@ -2806,33 +2806,22 @@ export default function CustomHoodieStudioScreen() {
             onChangeText={setTitle}
           />
 
-          <View style={{ gap: 6 }}>
-            <Text style={[typography.micro, { color: colors.textSecondary }]}>SIZE</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {SIZES.map((s) => (
-                <Pressable
-                  key={s}
-                  onPress={() => setSelectedSize(s)}
-                  style={{
-                    minWidth: 42,
-                    height: 36,
-                    borderRadius: radius.sm,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: selectedSize === s ? colors.accent : colors.surfaceElevated,
-                    borderWidth: 1,
-                    borderColor: selectedSize === s ? colors.accent : colors.border,
-                  }}>
-                  <Text
-                    style={[
-                      typography.caption,
-                      { color: selectedSize === s ? colors.onAccent : colors.text, fontWeight: '700' },
-                    ]}>
-                    {s}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+          <View
+            style={{
+              backgroundColor: colors.surfaceElevated,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: colors.border,
+              paddingHorizontal: spacing.sm + 2,
+              paddingVertical: spacing.sm,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}>
+            <Text style={[typography.micro, { color: colors.textSecondary }]}>AVAILABLE SIZES</Text>
+            <Text style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
+              All Sizes (XS – XXL) · Auto
+            </Text>
           </View>
 
           <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' }}>
