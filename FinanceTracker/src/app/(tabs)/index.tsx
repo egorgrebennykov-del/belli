@@ -3,21 +3,20 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { Link, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BelliStateView } from '@/components/belli-ui';
 import { ProductCard } from '@/components/product-card';
 import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
-import { BELLI_CATEGORIES, fetchNhostProducts } from '@/services/nhost';
+import { fetchNhostProducts } from '@/services/nhost';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 
 export default function BoutiqueScreen() {
@@ -26,7 +25,6 @@ export default function BoutiqueScreen() {
   const { accessToken } = useAuth();
   const { favoriteIds, toggleFavorite } = useBag();
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
   const {
@@ -36,8 +34,8 @@ export default function BoutiqueScreen() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['nhost-products', selectedCategory, searchQuery.trim()],
-    queryFn: () => fetchNhostProducts(accessToken, selectedCategory, searchQuery),
+    queryKey: ['nhost-products', 'All', searchQuery.trim()],
+    queryFn: () => fetchNhostProducts(accessToken, 'All', searchQuery),
   });
 
   return (
@@ -108,39 +106,6 @@ export default function BoutiqueScreen() {
             </Pressable>
           ) : null}
         </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: spacing.xs + 2, paddingVertical: 2 }}>
-          {BELLI_CATEGORIES.map((cat) => {
-            const active = selectedCategory === cat;
-            return (
-              <Pressable
-                key={cat}
-                onPress={() => setSelectedCategory(cat)}
-                style={{
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: spacing.xs + 3,
-                  borderRadius: radius.pill,
-                  backgroundColor: active ? colors.accent : colors.surface,
-                  borderWidth: 1,
-                  borderColor: active ? colors.accent : colors.border,
-                }}>
-                <Text
-                  style={[
-                    typography.caption,
-                    {
-                      color: active ? colors.onAccent : colors.textSecondary,
-                      fontWeight: active ? '700' : '500',
-                    },
-                  ]}>
-                  {cat}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
       </View>
 
       {isLoading ? (
@@ -207,37 +172,6 @@ export default function BoutiqueScreen() {
                 </View>
                 <Text style={{ color: colors.gold, fontSize: 20, fontWeight: '700' }}>→</Text>
               </Pressable>
-              {selectedCategory !== 'All' ? (
-                <Link
-                  href={{
-                    pathname: '/collection/[slug]',
-                    params: { slug: selectedCategory },
-                  }}
-                  asChild>
-                  <Pressable
-                    style={{
-                      backgroundColor: colors.accentTint,
-                      borderRadius: radius.lg,
-                      borderCurve: 'continuous',
-                      borderWidth: 1,
-                      borderColor: colors.borderStrong,
-                      padding: spacing.md,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}>
-                    <View style={{ gap: 2 }}>
-                      <Text style={[typography.micro, { color: colors.accent }]}>
-                        ✦ EDITORIAL SPOTLIGHT
-                      </Text>
-                      <Text style={[typography.cardTitle, { color: colors.text }]}>
-                        Open {selectedCategory} Lookbook
-                      </Text>
-                    </View>
-                    <Text style={{ color: colors.accent, fontSize: 18, fontWeight: '700' }}>→</Text>
-                  </Pressable>
-                </Link>
-              ) : null}
             </View>
           }
           renderItem={({ item }) => (
