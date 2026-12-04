@@ -41,11 +41,11 @@ export function ProductCard({
           shadowRadius: 14,
           elevation: 2,
         })}>
-        <View style={{ position: 'relative', backgroundColor: colors.surfaceElevated }}>
+        <View style={{ position: 'relative', backgroundColor: '#F4F4F6' }}>
           <Image
             source={{ uri: product.image }}
-            style={{ width: '100%', aspectRatio: 0.85 }}
-            contentFit="cover"
+            style={{ width: '100%', aspectRatio: 1 }}
+            contentFit="contain"
             transition={200}
           />
           <Pressable

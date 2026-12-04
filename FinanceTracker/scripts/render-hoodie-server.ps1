@@ -7,12 +7,14 @@ param(
 Add-Type -AssemblyName System.Drawing
 $spec = Get-Content -Raw -Path $SpecPath -Encoding UTF8 | ConvertFrom-Json
 
-$W = 600
-$H = 600
+$W = 1200
+$H = 1200
 $bmp = New-Object System.Drawing.Bitmap($W, $H, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
 $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+$g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
 $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
 
 function Parse-HexColor([string]$hex, [int]$alpha = 255) {
@@ -95,8 +97,8 @@ if ($layers) {
         } else {
           $cx = [float](([double]$d.x / 100.0) * $W)
           $cy = [float](([double]$d.y / 100.0) * $H)
-          $bw = [float](205.0 * ([double]$d.scale))
-          $bh = if ($d.maskStyle -eq 'vintage-poster') { [float](256.0 * ([double]$d.scale)) } else { $bw }
+          $bw = [float](410.0 * ([double]$d.scale))
+          $bh = if ($d.maskStyle -eq 'vintage-poster') { [float](512.0 * ([double]$d.scale)) } else { $bw }
           $g.TranslateTransform($cx, $cy)
           $g.RotateTransform([float]($d.rotation))
           $g.DrawImage($img, -$bw/2, -$bh/2, $bw, $bh)
@@ -113,7 +115,7 @@ if ($layers) {
       $oy = [float](([double]$o.y / 100.0) * $H)
       $g.TranslateTransform($ox, $oy)
       $g.RotateTransform([float]($o.rotation))
-      $fontSize = [float]([Math]::Max(12, ([double]$o.size) * 1.45))
+      $fontSize = [float]([Math]::Max(24, ([double]$o.size) * 2.90))
       $font = New-Object System.Drawing.Font("Arial", $fontSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
       $sf = New-Object System.Drawing.StringFormat
       $sf.Alignment = [System.Drawing.StringAlignment]::Center

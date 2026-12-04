@@ -126,19 +126,22 @@ async function drawSingleImageLayer(
   if (style === 'all-over') {
     drawCoverImage(ctx, artImg, 0, 0, size, size);
   } else {
+    const k = size / 600;
     const cx = (layer.x / 100) * size;
     const cy = (layer.y / 100) * size;
     ctx.translate(cx, cy);
     ctx.rotate(rotRad);
 
     if (style === 'vintage-poster') {
-      const pw = Math.round(188 * layer.scale);
-      const ph = Math.round(256 * layer.scale);
+      const pw = Math.round(188 * k * layer.scale);
+      const ph = Math.round(256 * k * layer.scale);
       const artCanvas = document.createElement('canvas');
       artCanvas.width = pw;
       artCanvas.height = ph;
       const actx = artCanvas.getContext('2d');
       if (actx) {
+        actx.imageSmoothingEnabled = true;
+        actx.imageSmoothingQuality = 'high';
         actx.save();
         traceGrungePosterPath(actx, pw, ph);
         actx.clip();
@@ -147,12 +150,14 @@ async function drawSingleImageLayer(
         ctx.drawImage(artCanvas, -pw / 2, -ph / 2, pw, ph);
       }
     } else if (style === 'brush-art') {
-      const box = Math.round(220 * layer.scale);
+      const box = Math.round(220 * k * layer.scale);
       const artCanvas = document.createElement('canvas');
       artCanvas.width = box;
       artCanvas.height = box;
       const actx = artCanvas.getContext('2d');
       if (actx) {
+        actx.imageSmoothingEnabled = true;
+        actx.imageSmoothingQuality = 'high';
         actx.save();
         traceOrganicBrushPath(actx, box, box);
         actx.clip();
@@ -161,15 +166,17 @@ async function drawSingleImageLayer(
         ctx.drawImage(artCanvas, -box / 2, -box / 2, box, box);
       }
     } else if (style === 'raw') {
-      const box = Math.round(205 * layer.scale);
+      const box = Math.round(205 * k * layer.scale);
       drawCoverImage(ctx, artImg, -box / 2, -box / 2, box, box);
     } else {
-      const box = Math.round(180 * layer.scale);
+      const box = Math.round(180 * k * layer.scale);
       const artCanvas = document.createElement('canvas');
       artCanvas.width = box;
       artCanvas.height = box;
       const actx = artCanvas.getContext('2d');
       if (actx) {
+        actx.imageSmoothingEnabled = true;
+        actx.imageSmoothingQuality = 'high';
         drawCoverImage(actx, artImg, 0, 0, box, box);
         actx.globalCompositeOperation = 'destination-in';
         const radial = actx.createRadialGradient(
@@ -243,7 +250,8 @@ function drawSingleTextObject(ctx: CanvasRenderingContext2D, size: number, obj: 
   ctx.rotate((obj.rotation * Math.PI) / 180);
 
   const fontDef = getFontDef(obj.fontId);
-  const px = Math.round(obj.size * 1.65);
+  const k = size / 600;
+  const px = Math.round(obj.size * 1.65 * k);
   const displayText =
     fontDef.uppercase && obj.kind === 'text' ? obj.content.toUpperCase() : obj.content;
   ctx.font = `${fontDef.fontStyle} ${fontDef.fontWeight} ${px}px ${fontDef.fontFamily}`;
@@ -252,10 +260,10 @@ function drawSingleTextObject(ctx: CanvasRenderingContext2D, size: number, obj: 
 
   if (fontDef.neon) {
     ctx.shadowColor = obj.color;
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = 18 * k;
     ctx.fillStyle = obj.color;
     ctx.fillText(displayText, 0, 0);
-    ctx.shadowBlur = 6;
+    ctx.shadowBlur = 6 * k;
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(displayText, 0, 0);
   } else if (fontDef.outline) {
@@ -265,8 +273,8 @@ function drawSingleTextObject(ctx: CanvasRenderingContext2D, size: number, obj: 
   } else {
     if (fontDef.id === 'editorial-italic' || fontDef.id === 'pacific-cursive') {
       ctx.shadowColor = 'rgba(0,0,0,0.4)';
-      ctx.shadowBlur = 8;
-      ctx.shadowOffsetY = 3;
+      ctx.shadowBlur = 8 * k;
+      ctx.shadowOffsetY = 3 * k;
     }
     ctx.fillStyle = obj.color;
     ctx.fillText(displayText, 0, 0);
@@ -291,12 +299,14 @@ export async function renderHoodieToPngBase64(params: {
     return undefined;
   }
 
-  const size = 600;
+  const size = 1200;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return undefined;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   // 1. Base Fill (Solid or Linear Gradient)
   if (params.colorMode === 'gradient') {
