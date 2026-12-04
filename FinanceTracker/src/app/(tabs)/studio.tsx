@@ -200,8 +200,13 @@ export default function CustomHoodieStudioScreen() {
   const [draftFontId, setDraftFontId] = useState<HoodieFontId>('street-bold');
   const [draftTextColor, setDraftTextColor] = useState<string>('#FAF7F2');
 
-  // Direct hand manipulation state (Move / Rotate / Resize) + strict hoodie silhouette alpha mask
+  // Direct hand manipulation state (Move / Rotate / Resize) + Smart Alignment Guides + strict hoodie mask
   const [isCanvasInteracting, setIsCanvasInteracting] = useState(false);
+  const [activeGuides, setActiveGuides] = useState<{
+    v: number | null;
+    h: number | null;
+    rotSnap: number | null;
+  }>({ v: null, h: null, rotSnap: null });
   const transformGestureRef = useRef<{
     mode: 'move' | 'rotate' | 'resize';
     layerId: string;
@@ -546,20 +551,52 @@ export default function CustomHoodieStudioScreen() {
     return null;
   };
 
-  // Apply an active Move / Rotate / Resize gesture at normalized point (pt.x, pt.y)
+  // Apply an active Move / Rotate / Resize gesture at normalized point (pt.x, pt.y) with Smart Alignment Guides!
   const applyTransformAtPoint = (pt: { x: number; y: number }) => {
     const g = transformGestureRef.current;
     if (!g) return;
 
-    setLayers((prev) =>
-      prev.map((l) => {
+    let snappedV: number | null = null;
+    let snappedH: number | null = null;
+    let snappedRot: number | null = null;
+
+    setLayers((prev) => {
+      // Collect other visible layers' centers for sibling alignment guides
+      const otherXs = [50];
+      const otherYs = [46, 50];
+      for (const other of prev) {
+        if (other.id === g.layerId || !other.visible || other.kind === 'draw') continue;
+        if (other.kind === 'image' && other.data.maskStyle === 'all-over') continue;
+        otherXs.push(other.data.x);
+        otherYs.push(other.data.y);
+      }
+
+      return prev.map((l) => {
         if (l.id !== g.layerId || l.kind === 'draw') return l;
         const cx = l.data.x;
         const cy = l.data.y;
 
         if (g.mode === 'move') {
-          const nextX = Math.max(0, Math.min(100, pt.x - g.offsetX));
-          const nextY = Math.max(0, Math.min(100, pt.y - g.offsetY));
+          let nextX = Math.max(0, Math.min(100, pt.x - g.offsetX));
+          let nextY = Math.max(0, Math.min(100, pt.y - g.offsetY));
+
+          // Magnetic snap to vertical center (50%) or sibling X
+          for (const targetX of otherXs) {
+            if (Math.abs(nextX - targetX) <= 2.4) {
+              nextX = targetX;
+              snappedV = targetX;
+              break;
+            }
+          }
+          // Magnetic snap to chest center (46%), canvas center (50%), or sibling Y
+          for (const targetY of otherYs) {
+            if (Math.abs(nextY - targetY) <= 2.4) {
+              nextY = targetY;
+              snappedH = targetY;
+              break;
+            }
+          }
+
           if (!isPointInsideHoodie(nextX, nextY)) return l;
           return {
             ...l,
@@ -570,9 +607,19 @@ export default function CustomHoodieStudioScreen() {
         if (g.mode === 'rotate') {
           const curAngle = (Math.atan2(pt.y - cy, pt.x - cx) * 180) / Math.PI;
           let nextRot = Math.round(g.startRotation + (curAngle - g.startAngle));
-          // Normalize into -180..180
           while (nextRot > 180) nextRot -= 360;
           while (nextRot < -180) nextRot += 360;
+
+          // Magnetic snap to clean angles (0°, ±45°, ±90°, ±180°)
+          const angleTargets = [0, 45, -45, 90, -90, 180, -180];
+          for (const a of angleTargets) {
+            if (Math.abs(nextRot - a) <= 4) {
+              nextRot = a;
+              snappedRot = a;
+              break;
+            }
+          }
+
           return {
             ...l,
             data: { ...l.data, rotation: nextRot },
@@ -591,8 +638,10 @@ export default function CustomHoodieStudioScreen() {
         }
 
         return l;
-      })
-    );
+      });
+    });
+
+    setActiveGuides({ v: snappedV, h: snappedH, rotSnap: snappedRot });
   };
 
   // Start direct Move / Rotate / Resize from a canvas handle or layer body
@@ -633,6 +682,7 @@ export default function CustomHoodieStudioScreen() {
       const onEnd = () => {
         transformGestureRef.current = null;
         setIsCanvasInteracting(false);
+        setActiveGuides({ v: null, h: null, rotSnap: null });
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onEnd);
         window.removeEventListener('touchmove', onTouchMove);
@@ -735,6 +785,7 @@ export default function CustomHoodieStudioScreen() {
     }
     transformGestureRef.current = null;
     setIsCanvasInteracting(false);
+    setActiveGuides({ v: null, h: null, rotSnap: null });
     setNativeScrollLocked(false);
   };
 
@@ -1492,6 +1543,55 @@ export default function CustomHoodieStudioScreen() {
             contentFit="cover"
           />
         </View>
+
+        {/* SMART ALIGNMENT & CENTERING GUIDES (Figma / Canva style snapping lines) */}
+        {activeGuides.v !== null ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              left: `${activeGuides.v}%`,
+              width: 1.5,
+              backgroundColor: '#EC4899',
+              opacity: 0.9,
+            }}
+          />
+        ) : null}
+
+        {activeGuides.h !== null ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: `${activeGuides.h}%`,
+              height: 1.5,
+              backgroundColor: '#EC4899',
+              opacity: 0.9,
+            }}
+          />
+        ) : null}
+
+        {activeGuides.rotSnap !== null ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 10,
+              alignSelf: 'center',
+              backgroundColor: '#EC4899',
+              paddingHorizontal: 10,
+              paddingVertical: 3,
+              borderRadius: radius.pill,
+            }}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: '#FFFFFF' }}>
+              {activeGuides.rotSnap}°
+            </Text>
+          </View>
+        ) : null}
 
         {/* FLOATING ON-CANVAS TRANSFORM GIZMO (Direct Hand Move, Rotate ↻, Resize ⤢, Delete ✕) */}
         {canvasMode === 'select' &&
