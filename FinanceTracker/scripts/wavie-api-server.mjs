@@ -4,6 +4,36 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  dbCreateCoupon,
+  dbCreateOrder,
+  dbCreateProduct,
+  dbCreateRoyalty,
+  dbCreateUser,
+  dbCreditCreatorBalance,
+  dbDeleteCoupon,
+  dbDeleteProduct,
+  dbDeleteUser,
+  dbGetPricing,
+  dbGetProductAsset,
+  dbGetProductById,
+  dbIncrementProductSales,
+  dbListCoupons,
+  dbListOrders,
+  dbListProducts,
+  dbListRoyalties,
+  dbListUsers,
+  dbRedeemCoupon,
+  dbSavePricing,
+  dbToggleCoupon,
+  dbUpdateOrderStatus,
+  dbUpdateProduct,
+  dbUpdateUser,
+  hasDatabaseUrl,
+  initDb,
+  isPostgresActive,
+} from './wavie-db.mjs';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -238,6 +268,20 @@ function redeemCouponInStorage(couponId, couponCode, userId) {
   if (changed) writeJson(COUPONS_FILE, next);
 }
 
+function resolveProductUrls(product, reqOrigin) {
+  if (!product) return product;
+  const img =
+    product.image && (product.image.startsWith('/storage/') || product.image.startsWith('/mockups/'))
+      ? `${reqOrigin}${product.image}`
+      : product.image;
+  const art =
+    product.artwork_image &&
+    (product.artwork_image.startsWith('/storage/') || product.artwork_image.startsWith('/mockups/'))
+      ? `${reqOrigin}${product.artwork_image}`
+      : product.artwork_image;
+  return { ...product, image: img, artwork_image: art };
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -257,7 +301,12 @@ const server = http.createServer(async (req, res) => {
   try {
     // Health check endpoint for cloud hosts (Render / Railway / Fly.io)
     if (pathname === '/health' && req.method === 'GET') {
-      return sendJson(res, 200, { ok: true, service: 'wavie-api', timestamp: new Date().toISOString() });
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'wavie-api',
+        storage: isPostgresActive() ? 'postgres' : 'local-file',
+        timestamp: new Date().toISOString(),
+      });
     }
 
     // Static mockup files (/mockups/...)
@@ -306,7 +355,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // Static storage files (/storage/hoodies/...)
+    // Static storage files (/storage/hoodies/...) with PostgreSQL fallback after container restart
     if (pathname.startsWith('/storage/')) {
       const safeRel = pathname.replace(/^\/storage\//, '').replace(/\.\./g, '');
       const fullPath = path.join(ROOT_DIR, 'public', 'storage', safeRel);
@@ -328,6 +377,23 @@ const server = http.createServer(async (req, res) => {
         fs.createReadStream(fullPath).pipe(res);
         return;
       }
+
+      // If local file was wiped (e.g. Render restart), serve PNG directly from PostgreSQL
+      const dbAssetMatch = safeRel.match(/^hoodies\/([^/]+)\/(hoodie|artwork)\.png$/i);
+      if (dbAssetMatch && isPostgresActive()) {
+        const [, designId, kind] = dbAssetMatch;
+        const buf = await dbGetProductAsset(designId, kind.toLowerCase());
+        if (buf) {
+          res.writeHead(200, {
+            'Content-Type': 'image/png',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'public, max-age=86400',
+          });
+          res.end(buf);
+          return;
+        }
+      }
+
       res.writeHead(404);
       res.end('Not found');
       return;
@@ -335,10 +401,21 @@ const server = http.createServer(async (req, res) => {
 
     // HOODIES STORAGE API
     if (pathname === '/api/storage/hoodies') {
-      ensureDir(STORAGE_ROOT);
-
       if (req.method === 'GET') {
         const singleId = url.searchParams.get('id');
+        if (isPostgresActive()) {
+          if (singleId) {
+            const product = await dbGetProductById(singleId);
+            if (!product) return sendJson(res, 404, { product: null });
+            return sendJson(res, 200, { product: resolveProductUrls(product, reqOrigin) });
+          }
+          const rows = await dbListProducts();
+          return sendJson(res, 200, {
+            products: rows.map((p) => resolveProductUrls(p, reqOrigin)),
+          });
+        }
+
+        ensureDir(STORAGE_ROOT);
         const entries = fs.readdirSync(STORAGE_ROOT, { withFileTypes: true });
         const products = [];
         for (const entry of entries) {
@@ -346,10 +423,7 @@ const server = http.createServer(async (req, res) => {
           const metaPath = path.join(STORAGE_ROOT, entry.name, 'metadata.json');
           if (!fs.existsSync(metaPath)) continue;
           try {
-            const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-            if (meta.image && meta.image.startsWith('/storage/')) {
-              meta.image = `${reqOrigin}${meta.image}`;
-            }
+            const meta = resolveProductUrls(JSON.parse(fs.readFileSync(metaPath, 'utf8')), reqOrigin);
             if (singleId && meta.id === singleId) {
               return sendJson(res, 200, { product: meta });
             }
@@ -370,12 +444,13 @@ const server = http.createServer(async (req, res) => {
         fs.mkdirSync(designDir, { recursive: true });
 
         let hoodiePublicPath = `/storage/hoodies/${designId}/hoodie.png`;
+        let hoodieBase64Clean = null;
         const hoodieOutPath = path.join(designDir, 'hoodie.png');
         if (body.hoodieImageBase64) {
-          const clean = String(body.hoodieImageBase64).replace(/^data:image\/[\w+.-]+;base64,/, '');
-          fs.writeFileSync(hoodieOutPath, Buffer.from(clean, 'base64'));
+          hoodieBase64Clean = String(body.hoodieImageBase64).replace(/^data:image\/[\w+.-]+;base64,/, '');
+          fs.writeFileSync(hoodieOutPath, Buffer.from(hoodieBase64Clean, 'base64'));
         } else {
-          // Server-side render (e.g. saved from iOS/Android Expo Go or fallback when Web canvas was unavailable)
+          // Server-side render (Windows dev) or clean mockup fallback (Linux cloud)
           const specPath = path.join(designDir, 'render-spec.json');
           const specData = {
             primary_hex: body.primary_hex || '#141418',
@@ -409,15 +484,18 @@ const server = http.createServer(async (req, res) => {
               console.error('[Wavie API] Server hoodie render failed:', renderErr?.message || renderErr);
             }
           }
-          if (!fs.existsSync(hoodieOutPath)) {
+          if (fs.existsSync(hoodieOutPath)) {
+            hoodieBase64Clean = fs.readFileSync(hoodieOutPath).toString('base64');
+          } else {
             hoodiePublicPath = `/mockups/hoodie-${specData.print_side}-cutout.png`;
           }
         }
 
         let artworkPublicPath = null;
+        let artworkBase64Clean = null;
         if (body.artworkBase64) {
-          const clean = String(body.artworkBase64).replace(/^data:image\/[\w+.-]+;base64,/, '');
-          fs.writeFileSync(path.join(designDir, 'artwork.png'), Buffer.from(clean, 'base64'));
+          artworkBase64Clean = String(body.artworkBase64).replace(/^data:image\/[\w+.-]+;base64,/, '');
+          fs.writeFileSync(path.join(designDir, 'artwork.png'), Buffer.from(artworkBase64Clean, 'base64'));
           artworkPublicPath = `/storage/hoodies/${designId}/artwork.png`;
         } else if (body.artworkUrl) {
           artworkPublicPath = body.artworkUrl;
@@ -462,15 +540,17 @@ const server = http.createServer(async (req, res) => {
           created_at: new Date().toISOString(),
         };
 
+        if (isPostgresActive()) {
+          const saved = await dbCreateProduct(record, hoodieBase64Clean, artworkBase64Clean);
+          return sendJson(res, 201, {
+            product: resolveProductUrls(saved, reqOrigin),
+            storageFolder: `postgres:public.products/${designId}`,
+          });
+        }
+
         fs.writeFileSync(path.join(designDir, 'metadata.json'), JSON.stringify(record, null, 2), 'utf8');
-        const responseProduct = {
-          ...record,
-          image: record.image.startsWith('/storage/')
-            ? `${reqOrigin}${record.image}`
-            : record.image,
-        };
         return sendJson(res, 201, {
-          product: responseProduct,
+          product: resolveProductUrls(record, reqOrigin),
           storageFolder: `public/storage/hoodies/${designId}`,
         });
       }
@@ -480,6 +560,11 @@ const server = http.createServer(async (req, res) => {
         const id = url.searchParams.get('id') || body.id;
         if (!id || !String(id).startsWith('custom-')) {
           return sendJson(res, 400, { error: 'Valid custom hoodie id is required' });
+        }
+        if (isPostgresActive()) {
+          const updated = await dbUpdateProduct(String(id), body);
+          if (!updated) return sendJson(res, 404, { error: 'Hoodie not found' });
+          return sendJson(res, 200, { product: resolveProductUrls(updated, reqOrigin) });
         }
         const metaPath = path.join(STORAGE_ROOT, path.basename(String(id)), 'metadata.json');
         if (!fs.existsSync(metaPath)) {
@@ -499,19 +584,15 @@ const server = http.createServer(async (req, res) => {
           updated_at: new Date().toISOString(),
         };
         fs.writeFileSync(metaPath, JSON.stringify(updated, null, 2), 'utf8');
-        const responseProduct = {
-          ...updated,
-          image:
-            updated.image && (updated.image.startsWith('/storage/') || updated.image.startsWith('/mockups/'))
-              ? `${reqOrigin}${updated.image}`
-              : updated.image,
-        };
-        return sendJson(res, 200, { product: responseProduct });
+        return sendJson(res, 200, { product: resolveProductUrls(updated, reqOrigin) });
       }
 
       if (req.method === 'DELETE') {
         const id = url.searchParams.get('id');
         if (!id || !id.startsWith('custom-')) return sendJson(res, 400, { error: 'Invalid id' });
+        if (isPostgresActive()) {
+          await dbDeleteProduct(id);
+        }
         const dir = path.join(STORAGE_ROOT, path.basename(id));
         if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
         return sendJson(res, 200, { deleted: true });
@@ -522,11 +603,12 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/privileged/panel') {
       if (req.method === 'GET') {
         const resource = url.searchParams.get('resource') || 'all';
-        const users = readJson(USERS_FILE, DEFAULT_USERS);
-        const orders = readJson(ORDERS_FILE, []);
-        const coupons = readJson(COUPONS_FILE, DEFAULT_COUPONS);
-        const pricing = readJson(PRICING_FILE, DEFAULT_PRICING);
-        const royalties = readJson(ROYALTIES_FILE, []);
+        const pgOn = isPostgresActive();
+        const users = pgOn ? await dbListUsers() : readJson(USERS_FILE, DEFAULT_USERS);
+        const orders = pgOn ? await dbListOrders() : readJson(ORDERS_FILE, []);
+        const coupons = pgOn ? await dbListCoupons() : readJson(COUPONS_FILE, DEFAULT_COUPONS);
+        const pricing = pgOn ? await dbGetPricing(DEFAULT_PRICING) : readJson(PRICING_FILE, DEFAULT_PRICING);
+        const royalties = pgOn ? await dbListRoyalties() : readJson(ROYALTIES_FILE, []);
 
         if (resource === 'users') return sendJson(res, 200, { users });
         if (resource === 'orders') return sendJson(res, 200, { orders });
@@ -561,25 +643,34 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         const body = await readBody(req);
         const { resource, action } = body;
+        const pgOn = isPostgresActive();
 
         if (resource === 'users') {
-          const users = readJson(USERS_FILE, DEFAULT_USERS);
+          const users = pgOn ? await dbListUsers() : readJson(USERS_FILE, DEFAULT_USERS);
           if (action === 'update') {
-            const nextUsers = users.map((u) => {
-              if (u.id !== body.id) return u;
-              const nextStatus = body.status ?? u.status;
-              const nextRoles =
-                nextStatus === 'privileged'
-                  ? Array.from(new Set(['VIP', ...(body.roles ?? u.roles ?? [])])).filter(
-                      (r) => r !== 'User'
-                    )
-                  : ['User'];
-              return { ...u, status: nextStatus, roles: nextRoles };
-            });
+            const target = users.find((u) => u.id === body.id);
+            const nextStatus = body.status ?? target?.status ?? 'user';
+            const nextRoles =
+              nextStatus === 'privileged'
+                ? Array.from(new Set(['VIP', ...(body.roles ?? target?.roles ?? [])])).filter(
+                    (r) => r !== 'User'
+                  )
+                : ['User'];
+            if (pgOn) {
+              const nextUsers = await dbUpdateUser(body.id, nextStatus, nextRoles);
+              return sendJson(res, 200, { users: nextUsers });
+            }
+            const nextUsers = users.map((u) =>
+              u.id === body.id ? { ...u, status: nextStatus, roles: nextRoles } : u
+            );
             writeJson(USERS_FILE, nextUsers);
             return sendJson(res, 200, { users: nextUsers });
           }
           if (action === 'delete') {
+            if (pgOn) {
+              const nextUsers = await dbDeleteUser(body.id);
+              return sendJson(res, 200, { users: nextUsers });
+            }
             const nextUsers = users.filter((u) => u.id !== body.id);
             writeJson(USERS_FILE, nextUsers);
             return sendJson(res, 200, { users: nextUsers });
@@ -600,14 +691,22 @@ const server = http.createServer(async (req, res) => {
             designsSold: 0,
             createdAt: new Date().toISOString(),
           };
+          if (pgOn) {
+            const nextUsers = await dbCreateUser(newUser);
+            return sendJson(res, 201, { user: newUser, users: nextUsers });
+          }
           const nextUsers = [newUser, ...users];
           writeJson(USERS_FILE, nextUsers);
           return sendJson(res, 201, { user: newUser, users: nextUsers });
         }
 
         if (resource === 'orders') {
-          const orders = readJson(ORDERS_FILE, []);
           if (action === 'update-status') {
+            if (pgOn) {
+              const nextOrders = await dbUpdateOrderStatus(body.id, body.status);
+              return sendJson(res, 200, { orders: nextOrders });
+            }
+            const orders = readJson(ORDERS_FILE, []);
             const nextOrders = orders.map((o) =>
               o.id === body.id ? { ...o, status: body.status } : o
             );
@@ -616,29 +715,40 @@ const server = http.createServer(async (req, res) => {
           }
           const newOrder = {
             id: `ORD-${Date.now().toString().slice(-6)}`,
+            userId: body.userId ?? null,
             customerEmail: body.customerEmail || 'guest@wavie.store',
             customerName: body.customerName || 'Guest Customer',
             items: body.items ?? [],
             total: Number(body.total) || 0,
             shippingCost: Number(body.shippingCost) || 0,
             discountAmount: Number(body.discountAmount) || 0,
+            couponId: body.couponId || null,
             couponCode: body.couponCode || null,
             giftName: body.giftName || null,
             status: 'Pending',
             paymentStatus: 'Unpaid',
             createdAt: new Date().toISOString(),
           };
-          const nextOrders = [newOrder, ...orders];
-          writeJson(ORDERS_FILE, nextOrders);
 
-          if (body.couponId || body.couponCode) {
-            redeemCouponInStorage(body.couponId, body.couponCode, body.userId);
+          let nextOrders;
+          if (pgOn) {
+            nextOrders = await dbCreateOrder(newOrder);
+            if (body.couponId || body.couponCode) {
+              await dbRedeemCoupon(body.couponId, body.couponCode, body.userId);
+            }
+          } else {
+            const orders = readJson(ORDERS_FILE, []);
+            nextOrders = [newOrder, ...orders];
+            writeJson(ORDERS_FILE, nextOrders);
+            if (body.couponId || body.couponCode) {
+              redeemCouponInStorage(body.couponId, body.couponCode, body.userId);
+            }
           }
 
-          // Credit creator royalties
+          // Credit creator royalties (fixed 10%)
           const orderItems = Array.isArray(body.items) ? body.items : [];
-          const royalties = readJson(ROYALTIES_FILE, []);
-          const users = readJson(USERS_FILE, DEFAULT_USERS);
+          const royalties = pgOn ? null : readJson(ROYALTIES_FILE, []);
+          const users = pgOn ? null : readJson(USERS_FILE, DEFAULT_USERS);
           let usersChanged = false;
           let royaltiesChanged = false;
 
@@ -651,7 +761,7 @@ const server = http.createServer(async (req, res) => {
             const earnedAmount = Number(((saleAmount * royaltyPercent) / 100).toFixed(2));
             if (earnedAmount <= 0) continue;
 
-            royalties.unshift({
+            const royaltyEntry = {
               id: `roy-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
               orderId: newOrder.id,
               hoodieId: String(item.id || ''),
@@ -665,61 +775,85 @@ const server = http.createServer(async (req, res) => {
               royaltyPercent,
               earnedAmount,
               createdAt: new Date().toISOString(),
-            });
-            royaltiesChanged = true;
+            };
 
-            const idx = users.findIndex((u) => u.id === creatorId);
-            if (idx >= 0) {
-              users[idx] = {
-                ...users[idx],
-                balance: Number(((Number(users[idx].balance) || 0) + earnedAmount).toFixed(2)),
-                totalEarned: Number(((Number(users[idx].totalEarned) || 0) + earnedAmount).toFixed(2)),
-                designsSold: (Number(users[idx].designsSold) || 0) + qty,
-              };
-            } else {
-              users.unshift({
-                id: creatorId,
-                firstName: String(item.creatorName || item.creatorUsername || 'Creator'),
-                lastName: '',
-                username: String(item.creatorUsername || 'creator'),
-                email: String(item.creatorEmail || `${creatorId}@wavie.store`),
-                status: 'user',
-                roles: ['User'],
-                balance: earnedAmount,
-                totalEarned: earnedAmount,
-                designsSold: qty,
-                createdAt: new Date().toISOString(),
+            if (pgOn) {
+              await dbCreateRoyalty(royaltyEntry);
+              await dbCreditCreatorBalance({
+                creatorId,
+                creatorName: String(item.creatorName || item.creatorUsername || 'Creator'),
+                creatorUsername: String(item.creatorUsername || 'creator'),
+                creatorEmail: String(item.creatorEmail || ''),
+                qty,
+                earnedAmount,
               });
-            }
-            usersChanged = true;
+              if (item.id && String(item.id).startsWith('custom-')) {
+                await dbIncrementProductSales(String(item.id), qty);
+              }
+            } else {
+              royalties.unshift(royaltyEntry);
+              royaltiesChanged = true;
+              const idx = users.findIndex((u) => u.id === creatorId);
+              if (idx >= 0) {
+                users[idx] = {
+                  ...users[idx],
+                  balance: Number(((Number(users[idx].balance) || 0) + earnedAmount).toFixed(2)),
+                  totalEarned: Number(((Number(users[idx].totalEarned) || 0) + earnedAmount).toFixed(2)),
+                  designsSold: (Number(users[idx].designsSold) || 0) + qty,
+                };
+              } else {
+                users.unshift({
+                  id: creatorId,
+                  firstName: String(item.creatorName || item.creatorUsername || 'Creator'),
+                  lastName: '',
+                  username: String(item.creatorUsername || 'creator'),
+                  email: String(item.creatorEmail || `${creatorId}@wavie.store`),
+                  status: 'user',
+                  roles: ['User'],
+                  balance: earnedAmount,
+                  totalEarned: earnedAmount,
+                  designsSold: qty,
+                  createdAt: new Date().toISOString(),
+                });
+              }
+              usersChanged = true;
 
-            if (item.id && String(item.id).startsWith('custom-')) {
-              const metaPath = path.join(STORAGE_ROOT, path.basename(String(item.id)), 'metadata.json');
-              if (fs.existsSync(metaPath)) {
-                try {
-                  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-                  meta.sales_count = (Number(meta.sales_count) || 0) + qty;
-                  fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
-                } catch {
-                  // skip
+              if (item.id && String(item.id).startsWith('custom-')) {
+                const metaPath = path.join(STORAGE_ROOT, path.basename(String(item.id)), 'metadata.json');
+                if (fs.existsSync(metaPath)) {
+                  try {
+                    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+                    meta.sales_count = (Number(meta.sales_count) || 0) + qty;
+                    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
+                  } catch {
+                    // skip
+                  }
                 }
               }
             }
           }
-          if (royaltiesChanged) writeJson(ROYALTIES_FILE, royalties);
-          if (usersChanged) writeJson(USERS_FILE, users);
+          if (!pgOn && royaltiesChanged) writeJson(ROYALTIES_FILE, royalties);
+          if (!pgOn && usersChanged) writeJson(USERS_FILE, users);
 
           return sendJson(res, 201, { order: newOrder, orders: nextOrders });
         }
 
         if (resource === 'coupons') {
-          const coupons = readJson(COUPONS_FILE, DEFAULT_COUPONS);
+          const coupons = pgOn ? await dbListCoupons() : readJson(COUPONS_FILE, DEFAULT_COUPONS);
           if (action === 'delete') {
+            if (pgOn) {
+              const next = await dbDeleteCoupon(body.id);
+              return sendJson(res, 200, { coupons: next });
+            }
             const next = coupons.filter((c) => c.id !== body.id);
             writeJson(COUPONS_FILE, next);
             return sendJson(res, 200, { coupons: next });
           }
           if (action === 'toggle') {
+            if (pgOn) {
+              const next = await dbToggleCoupon(body.id);
+              return sendJson(res, 200, { coupons: next });
+            }
             const next = coupons.map((c) => (c.id === body.id ? { ...c, active: !c.active } : c));
             writeJson(COUPONS_FILE, next);
             return sendJson(res, 200, { coupons: next });
@@ -742,6 +876,10 @@ const server = http.createServer(async (req, res) => {
             action: rawAction,
             createdAt: nowIso,
           };
+          if (pgOn) {
+            const next = await dbCreateCoupon(newCoupon);
+            return sendJson(res, 201, { coupon: newCoupon, coupons: next });
+          }
           const next = [newCoupon, ...coupons];
           writeJson(COUPONS_FILE, next);
           return sendJson(res, 201, { coupon: newCoupon, coupons: next });
@@ -749,7 +887,11 @@ const server = http.createServer(async (req, res) => {
 
         if (resource === 'pricing') {
           const nextPricing = { ...DEFAULT_PRICING, ...(body.pricing || {}) };
-          writeJson(PRICING_FILE, nextPricing);
+          if (pgOn) {
+            await dbSavePricing(nextPricing);
+          } else {
+            writeJson(PRICING_FILE, nextPricing);
+          }
           return sendJson(res, 200, { pricing: nextPricing });
         }
       }
@@ -761,6 +903,31 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Wavie API] Listening on http://0.0.0.0:${PORT}`);
-});
+async function startServer() {
+  if (hasDatabaseUrl()) {
+    try {
+      await initDb({
+        defaultUsers: DEFAULT_USERS,
+        defaultCoupons: DEFAULT_COUPONS,
+        defaultPricing: DEFAULT_PRICING,
+        storageRoot: STORAGE_ROOT,
+      });
+    } catch (err) {
+      console.error('[Wavie API] Failed to connect to PostgreSQL DATABASE_URL:', err);
+      if (process.env.RENDER || process.env.NODE_ENV === 'production') {
+        process.exit(1);
+      }
+    }
+  } else if (process.env.RENDER) {
+    console.warn(
+      '[Wavie API] WARNING: Running on Render without DATABASE_URL! Local disk is ephemeral and data will be lost on restart. Set DATABASE_URL to your Nhost PostgreSQL connection string.'
+    );
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    const mode = isPostgresActive() ? 'PostgreSQL (persistent)' : 'local-file (dev only)';
+    console.log(`[Wavie API] Listening on http://0.0.0.0:${PORT} · storage=${mode}`);
+  });
+}
+
+startServer();
