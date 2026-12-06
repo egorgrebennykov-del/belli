@@ -11,8 +11,12 @@ export function getWavieApiBase(): string {
     return configured.replace(/\/$/, '');
   }
 
-  // Only allow local / LAN auto-discovery during development
+  // Only allow local / LAN auto-discovery during development;
+  // on deployed Web (EAS Hosting), same-origin serves the +api.ts routes directly.
   if (typeof __DEV__ !== 'undefined' && !__DEV__) {
+    if (process.env.EXPO_OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+      return window.location.origin.replace(/\/$/, '');
+    }
     return '';
   }
 

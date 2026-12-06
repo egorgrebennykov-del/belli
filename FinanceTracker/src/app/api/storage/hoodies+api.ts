@@ -1,212 +1,183 @@
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const fs = require('node:fs');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const path = require('node:path');
+import {
+  CloudProduct,
+  CORS_HEADERS,
+  getCloudStore,
+  resolveOriginUrl,
+} from '@/utils/cloud-store';
 
-const STORAGE_ROOT = path.resolve(process.cwd(), 'public', 'storage', 'hoodies');
-
-function ensureStorageRoot() {
-  if (!fs.existsSync(STORAGE_ROOT)) {
-    fs.mkdirSync(STORAGE_ROOT, { recursive: true });
-  }
-}
-
-function base64ToUint8Array(b64: string): Uint8Array {
-  const clean = b64.replace(/^data:image\/[\w+.-]+;base64,/, '');
-  const binary = atob(clean);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
 export async function GET(request: Request) {
   try {
-    ensureStorageRoot();
     const url = new URL(request.url);
+    const origin = url.origin;
     const singleId = url.searchParams.get('id');
-
-    const entries = fs.readdirSync(STORAGE_ROOT, { withFileTypes: true });
-    const products: Record<string, unknown>[] = [];
-
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const metaPath = path.join(STORAGE_ROOT, entry.name, 'metadata.json');
-      if (!fs.existsSync(metaPath)) continue;
-      try {
-        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-        if (singleId && meta.id === singleId) {
-          return Response.json({ product: meta });
-        }
-        products.push(meta);
-      } catch {
-        // skip invalid metadata
-      }
-    }
+    const store = getCloudStore();
 
     if (singleId) {
-      return Response.json({ product: null }, { status: 404 });
+      const found = store.products.find((p) => p.id === singleId);
+      if (!found) {
+        return Response.json({ product: null }, { status: 404, headers: CORS_HEADERS });
+      }
+      return Response.json(
+        { product: { ...found, image: resolveOriginUrl(found.image, origin) } },
+        { headers: CORS_HEADERS }
+      );
     }
 
-    products.sort((a, b) =>
-      String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))
-    );
+    const products = [...store.products]
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+      .map((p) => ({ ...p, image: resolveOriginUrl(p.image, origin) }));
 
-    return Response.json({ products });
+    return Response.json({ products }, { headers: CORS_HEADERS });
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : 'Storage read error' },
-      { status: 500 }
+      { status: 500, headers: CORS_HEADERS }
     );
   }
 }
 
 export async function POST(request: Request) {
   try {
-    ensureStorageRoot();
-    const body = (await request.json()) as {
-      title: string;
-      brand?: string;
-      category?: string;
-      price: number;
-      description: string;
-      color_mode: 'solid' | 'gradient';
-      primary_hex: string;
-      primary_r: number;
-      primary_g: number;
-      primary_b: number;
-      secondary_hex?: string | null;
-      secondary_r?: number | null;
-      secondary_g?: number | null;
-      secondary_b?: number | null;
-      gradient_angle: number;
-      fabric_pattern: string;
-      print_side: 'front' | 'back';
-      artwork_x: number;
-      artwork_y: number;
-      artwork_scale: number;
-      selected_size: string;
-      objects_json: unknown[];
-      hoodieImageBase64?: string;
-      artworkBase64?: string;
-      artworkUrl?: string | null;
-      creator_id?: string | null;
-      creator_username?: string | null;
-      creator_name?: string | null;
-      royalty_percent?: number;
-      is_community_design?: boolean;
-    };
+    const url = new URL(request.url);
+    const origin = url.origin;
+    const body = (await request.json()) as Record<string, unknown>;
+    const store = getCloudStore();
 
     const designId = `custom-${Date.now()}`;
-    const designDir = path.join(STORAGE_ROOT, designId);
-    fs.mkdirSync(designDir, { recursive: true });
+    const printSide = body.print_side === 'back' ? 'back' : 'front';
 
-    let hoodiePublicPath = '/storage/hoodies/' + designId + '/hoodie.png';
-    if (body.hoodieImageBase64) {
-      fs.writeFileSync(
-        path.join(designDir, 'hoodie.png'),
-        base64ToUint8Array(body.hoodieImageBase64)
-      );
-    } else {
-      hoodiePublicPath =
-        'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=800&q=80';
+    let imageValue = `/mockups/hoodie-${printSide}-cutout.png`;
+    if (typeof body.hoodieImageBase64 === 'string' && body.hoodieImageBase64.trim()) {
+      imageValue = body.hoodieImageBase64.startsWith('data:')
+        ? body.hoodieImageBase64
+        : `data:image/png;base64,${body.hoodieImageBase64}`;
     }
 
-    let artworkPublicPath: string | null = null;
-    if (body.artworkBase64) {
-      fs.writeFileSync(
-        path.join(designDir, 'artwork.png'),
-        base64ToUint8Array(body.artworkBase64)
-      );
-      artworkPublicPath = `/storage/hoodies/${designId}/artwork.png`;
-    } else if (body.artworkUrl && body.artworkUrl.startsWith('http')) {
-      try {
-        const imgRes = await fetch(body.artworkUrl);
-        if (imgRes.ok) {
-          const buf = await imgRes.arrayBuffer();
-          fs.writeFileSync(path.join(designDir, 'artwork.png'), new Uint8Array(buf));
-          artworkPublicPath = `/storage/hoodies/${designId}/artwork.png`;
-        } else {
-          artworkPublicPath = body.artworkUrl;
-        }
-      } catch {
-        artworkPublicPath = body.artworkUrl;
-      }
+    let artworkValue: string | null = null;
+    if (typeof body.artworkBase64 === 'string' && body.artworkBase64.trim()) {
+      artworkValue = body.artworkBase64.startsWith('data:')
+        ? body.artworkBase64
+        : `data:image/png;base64,${body.artworkBase64}`;
+    } else if (typeof body.artworkUrl === 'string') {
+      artworkValue = body.artworkUrl;
     }
 
-    const record = {
+    const isCommunity = body.is_community_design !== false;
+    const record: CloudProduct = {
       id: designId,
-      title: body.title.trim() || 'Custom Wavie Hoodie',
-      brand: body.brand || 'Wavie Custom Studio',
-      category: body.category || 'Graphic',
-      price: Number(body.price) || 115,
+      title: String(body.title || 'Custom Wavie Hoodie').trim(),
+      brand: String(body.brand || 'Wavie Custom Studio'),
+      category: (body.category as CloudProduct['category']) || 'Graphic',
+      price: Number(body.price) || 35,
       rating: 5.0,
-      stock: 10,
-      description: body.description,
-      image: hoodiePublicPath,
-      artwork_image: artworkPublicPath,
-      featured: true,
-      color_mode: body.color_mode,
-      primary_hex: body.primary_hex,
-      primary_r: body.primary_r,
-      primary_g: body.primary_g,
-      primary_b: body.primary_b,
-      secondary_hex: body.secondary_hex ?? null,
-      secondary_r: body.secondary_r ?? null,
-      secondary_g: body.secondary_g ?? null,
-      secondary_b: body.secondary_b ?? null,
-      gradient_angle: body.gradient_angle,
-      fabric_pattern: body.fabric_pattern,
-      print_side: body.print_side,
-      artwork_x: body.artwork_x,
-      artwork_y: body.artwork_y,
-      artwork_scale: body.artwork_scale,
-      selected_size: body.selected_size,
-      objects_json: body.objects_json ?? [],
-      creator_id: body.creator_id ?? null,
-      creator_username: body.creator_username ?? 'community',
-      creator_name: body.creator_name ?? 'Wavie Creator',
-      royalty_percent: body.is_community_design !== false ? 10 : 0,
-      is_community_design: body.is_community_design !== false,
+      stock: Number(body.stock) || 10,
+      description: String(body.description || ''),
+      image: imageValue,
+      artwork_image: artworkValue,
+      featured: body.featured !== false,
+      color_mode: body.color_mode === 'gradient' ? 'gradient' : 'solid',
+      primary_hex: typeof body.primary_hex === 'string' ? body.primary_hex : '#141418',
+      primary_r: typeof body.primary_r === 'number' ? body.primary_r : undefined,
+      primary_g: typeof body.primary_g === 'number' ? body.primary_g : undefined,
+      primary_b: typeof body.primary_b === 'number' ? body.primary_b : undefined,
+      secondary_hex: typeof body.secondary_hex === 'string' ? body.secondary_hex : null,
+      secondary_r: typeof body.secondary_r === 'number' ? body.secondary_r : null,
+      secondary_g: typeof body.secondary_g === 'number' ? body.secondary_g : null,
+      secondary_b: typeof body.secondary_b === 'number' ? body.secondary_b : null,
+      gradient_angle: Number(body.gradient_angle) || 135,
+      fabric_pattern: String(body.fabric_pattern || 'solid'),
+      print_side: printSide,
+      artwork_x: Number(body.artwork_x) || 50,
+      artwork_y: Number(body.artwork_y) || 46,
+      artwork_scale: Number(body.artwork_scale) || 1,
+      selected_size: isCommunity ? 'ALL' : String(body.selected_size || 'M'),
+      available_sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
+      objects_json: Array.isArray(body.objects_json) ? body.objects_json : [],
+      creator_id: typeof body.creator_id === 'string' ? body.creator_id : null,
+      creator_username: typeof body.creator_username === 'string' ? body.creator_username : 'community',
+      creator_name: typeof body.creator_name === 'string' ? body.creator_name : 'Wavie Creator',
+      royalty_percent: isCommunity ? 10 : 0,
+      is_community_design: isCommunity,
       sales_count: 0,
       created_at: new Date().toISOString(),
     };
 
-    fs.writeFileSync(path.join(designDir, 'metadata.json'), JSON.stringify(record, null, 2), 'utf8');
-
+    store.products.unshift(record);
     return Response.json(
       {
-        product: record,
-        storageFolder: `public/storage/hoodies/${designId}`,
+        product: { ...record, image: resolveOriginUrl(record.image, origin) },
+        storageFolder: `eas-cloud/${designId}`,
       },
-      { status: 201 }
+      { status: 201, headers: CORS_HEADERS }
     );
   } catch (err) {
     return Response.json(
-      { error: err instanceof Error ? err.message : 'Storage save error' },
-      { status: 500 }
+      { error: err instanceof Error ? err.message : 'Storage write error' },
+      { status: 500, headers: CORS_HEADERS }
     );
   }
 }
 
+export async function PATCH(request: Request) {
+  try {
+    const url = new URL(request.url);
+    const origin = url.origin;
+    const body = (await request.json()) as Record<string, unknown>;
+    const id = url.searchParams.get('id') || String(body.id || '');
+    if (!id) {
+      return Response.json({ error: 'Valid hoodie id is required' }, { status: 400, headers: CORS_HEADERS });
+    }
+    const store = getCloudStore();
+    const idx = store.products.findIndex((p) => p.id === id);
+    if (idx < 0) {
+      return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
+    }
+    const existing = store.products[idx];
+    const updated: CloudProduct = {
+      ...existing,
+      ...(body.title !== undefined ? { title: String(body.title).trim() } : {}),
+      ...(body.brand !== undefined ? { brand: String(body.brand).trim() } : {}),
+      ...(body.category !== undefined ? { category: body.category as CloudProduct['category'] } : {}),
+      ...(body.price !== undefined ? { price: Number(body.price) } : {}),
+      ...(body.stock !== undefined ? { stock: Number(body.stock) } : {}),
+      ...(body.description !== undefined ? { description: String(body.description).trim() } : {}),
+      ...(body.featured !== undefined ? { featured: Boolean(body.featured) } : {}),
+      ...(body.image !== undefined && body.image ? { image: String(body.image) } : {}),
+      updated_at: new Date().toISOString(),
+    };
+    store.products[idx] = updated;
+    return Response.json(
+      { product: { ...updated, image: resolveOriginUrl(updated.image, origin) } },
+      { headers: CORS_HEADERS }
+    );
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : 'Storage update error' },
+      { status: 500, headers: CORS_HEADERS }
+    );
+  }
+}
+
+export const PUT = PATCH;
+
 export async function DELETE(request: Request) {
   try {
-    ensureStorageRoot();
     const url = new URL(request.url);
     const id = url.searchParams.get('id');
-    if (!id || !/^custom-\d+$/.test(id)) {
-      return Response.json({ error: 'Invalid custom hoodie id' }, { status: 400 });
+    if (!id) {
+      return Response.json({ error: 'Invalid hoodie id' }, { status: 400, headers: CORS_HEADERS });
     }
-    const targetDir = path.join(STORAGE_ROOT, id);
-    if (fs.existsSync(targetDir)) {
-      fs.rmSync(targetDir, { recursive: true, force: true });
-    }
-    return Response.json({ deleted: true, id });
+    const store = getCloudStore();
+    store.products = store.products.filter((p) => p.id !== id);
+    return Response.json({ deleted: true }, { headers: CORS_HEADERS });
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : 'Storage delete error' },
-      { status: 500 }
+      { status: 500, headers: CORS_HEADERS }
     );
   }
 }
