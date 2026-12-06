@@ -1,14 +1,16 @@
 # Wavie — Creator Hoodie Studio & Marketplace (React Native / Expo)
 
-**Wavie** is a mobile hoodie design studio and creator marketplace built with **Expo SDK 58**, **Expo Router**, **TypeScript**, **Nhost**, and **TanStack Query**. Users can design custom hoodies from scratch (solid/gradient fabrics, freehand drawing, 16 fonts, multi-photo layers, Photoshop-style layer ordering, direct hand move/rotate/resize) and either order them or publish them to the marketplace to earn creator royalties on every sale.
+**Wavie** is a mobile hoodie design studio and creator marketplace built with **Expo SDK 58**, **Expo Router**, **TypeScript**, **Nhost Auth**, and **TanStack Query**. Users can design custom hoodies on a 1200×1200 HD canvas (solid/gradient fabrics, freehand drawing, 16 fonts, multi-photo layers, Photoshop-style layer ordering, Figma-style alignment guides, direct hand move/rotate/resize) and either order them or publish them to the marketplace to earn a **fixed 10% creator royalty** on every sale.
 
 ---
 
 ## Android APK Download
 
-- **Direct APK Download:** [Download Wavie Android APK (v1.0.0)](https://expo.dev/artifacts/eas/B1a5ZCq0h05XrwitkHhOLGiKi5VDK8BoG6t9uIMHP80.apk)
+- **Previous Preview APK (v1.0.0):** [Download Wavie Android APK](https://expo.dev/artifacts/eas/B1a5ZCq0h05XrwitkHhOLGiKi5VDK8BoG6t9uIMHP80.apk)
 - **EAS Build Page:** [View EAS Build (`ef301f4c-e661-4d47-b138-206da5a3b00f`)](https://expo.dev/accounts/egor08/projects/wavie/builds/ef301f4c-e661-4d47-b138-206da5a3b00f)
 - **Package ID:** `com.egorgrebennykov.wavie` · **Profile:** `preview` (`internal`, `buildType: apk`)
+
+> **Important for Standalone APK:** Set `EXPO_PUBLIC_WAVIE_API_URL` to your deployed HTTPS Wavie API endpoint in `eas.json` before running `npx eas-cli build --platform android --profile preview` so the standalone APK connects to your cloud backend without a local PC.
 
 ---
 
@@ -17,13 +19,14 @@
 ```bash
 cd FinanceTracker
 npm install
-npm run web      # Starts Expo Web (8081) + local Wavie API server (8082)
-# or for mobile:
+npm run web      # Starts Expo Web (8081) + Wavie API server (8082)
+# or for mobile (Expo Go):
 npx expo start
 ```
 
 - Press `a` for Android Emulator, `i` for iOS Simulator, or scan the QR code with **Expo Go**.
-- **Test Privileged Account:** Username `test_vip_1` / Password `test_vip_1` (or tap **★ Dev: fill test_vip_1** on the Login screen, or register a new account).
+- **Test Privileged Account:** Username `test_vip_1` / Password `test_vip_1` (or register a new account via Nhost Auth).
+- **Cloud Backend Deployment:** `scripts/wavie-api-server.mjs` has zero external npm dependencies and runs on any Node.js cloud host (`PORT` env supported, health check at `GET /health`). A non-destructive PostgreSQL schema for Nhost is also included in `wavie_hoodies_schema.sql`.
 
 ---
 
@@ -33,45 +36,46 @@ npx expo start
 - **Application Name:** Wavie
 - **Application Category / Topic:** E-Commerce / Custom Hoodie Design Studio & Creator Marketplace
 - **Main Purpose:**
-  Wavie lets users design custom hoodies with an interactive mobile/web canvas (freehand brushes, 16 Google/streetwear fonts, multi-photo layers, reorderable layer stack, solid/gradient fabrics) and publish their designs to the community store to earn 10–25% creator royalties on every sale. Privileged accounts (`VIP`, `Admin`, `Developer`) also have access to a 6-tab **Privileged Control Panel** with user/role management, orders, flexible promo coupons, and an EUR unit/batch pricing economics calculator.
+  Wavie lets users design custom hoodies with an interactive mobile/web canvas and publish their designs to the community store to earn a **fixed 10% creator royalty** on every sale. All published hoodies automatically include all sizes (**XS – XXL**). Privileged accounts (`VIP`, `Admin`, `Developer`) also have access to a 6-tab **Privileged Control Panel** with user/role management, orders, flexible promo coupons, and an EUR unit/batch pricing economics calculator.
 
 ### 2. User Access & Permissions
 - **Guest (Not Authenticated):**
-  - Only the `(auth)` stack is accessible — **Login** (`/(auth)/login`) and **Register** (`/(auth)/register`). Strict `<Stack.Protected guard={isAuthenticated}>` guards prevent manual navigation to internal screens without an active session.
+  - Only the `(auth)` stack is accessible — **Login** (`/(auth)/login`) and **Register** (`/(auth)/register`). Strict `<Stack.Protected guard={isAuthenticated}>` guards block access to internal screens without an active session.
 - **Authenticated User (`status: 'user'`):**
-  - Main tabs (`/(tabs)`): **Hoodies** (Marketplace), **Design** (Interactive Hoodie Studio), **Bag** (Shopping Bag + Promo Coupons), and **Wavie Club** (Profile + Creator Wallet & Royalties).
-  - Details & CRUD screens: **Piece Details** (`/product/[id]`), **Collection Lookbook** (`/collection/[slug]`), **New Hoodie** (`/product/manage`), and **Edit Piece** (`/product/edit/[id]`).
+  - Main tabs (`/(tabs)`): **Hoodies** (2-column Marketplace), **Design** (Interactive Hoodie Studio), **Bag** (Shopping Bag + Promo Coupons + Order Submission), and **Wavie Club** (Profile, Biometric Action Lock, Creator Wallet & Royalties).
+  - Details & CRUD screens: **Piece Details** (`/product/[id]`), **Collection Lookbook** (`/collection/[slug]` via the category pill on Piece Details), **New Hoodie** (`/product/manage`), and **Edit Piece** (`/product/edit/[id]`).
 - **Privileged User (`status: 'privileged'`, roles: `VIP`, `Admin`, `Developer`):**
   - Full access to the **Privileged Control Panel** (`/privileged`) with 6 tabs: **Users**, **Privileged**, **Products**, **Orders**, **Coupons**, and **Pricing €**.
 
 ### 3. Authentication & Session Handling
 - **Authentication Flow:**
-  1. On startup, `AuthProvider` keeps the splash screen visible (`isHydrated = false`) while checking `expo-secure-store` for a persisted session.
+  1. On startup, `AuthProvider` holds the splash screen (`isHydrated = false`) while checking `expo-secure-store` for a persisted session.
   2. Login and Registration validate input, hash passwords client-side with SHA-256 (`expo-crypto`), authenticate via Nhost Auth, and persist the session securely.
   3. On logout, `SecureStore` clears the session and `<Stack.Protected>` immediately returns the user to `/(auth)/login`.
 - **Session Persistence:**
-  - Stored securely via **`expo-secure-store`** (Keychain on iOS / EncryptedSharedPreferences on Android — never `AsyncStorage`), providing automatic login on app restart.
+  - Stored securely via **`expo-secure-store`** (`WHEN_UNLOCKED_THIS_DEVICE_ONLY` — never `AsyncStorage`), providing automatic login and token refresh on app restart.
 
 ### 4. Navigation Structure
-- **Root Navigation (`src/app/_layout.tsx`):** Root `Stack` with `<Stack.Protected>` guards for `(auth)`, authenticated app screens, and `/privileged`.
-- **Main Navigation (`src/app/(tabs)/_layout.tsx`):** 4-tab bottom `Tabs` navigator (**Hoodies**, **Design**, **Bag** with live count badge, **Wavie Club**).
-- **Dynamic Routes:** `/product/[id]`, `/product/edit/[id]`, and `/collection/[slug]`.
+- **Root Navigation (`src/app/_layout.tsx`):** Root `Stack` with `<Stack.Protected>` guards for `(auth)`, authenticated screens, and `/privileged`.
+- **Auth Navigation (`src/app/(auth)/_layout.tsx`):** Dedicated `Stack` for Login and Register.
+- **Main Navigation (`src/app/(tabs)/_layout.tsx`):** 4-tab bottom `Tabs` navigator (**Hoodies**, **Design**, **Bag** with live badge, **Wavie Club**).
+- **Dynamic Routes (3):** `/product/[id]`, `/product/edit/[id]`, and `/collection/[slug]`.
 
 ### 5. List → Details Flow
-- **List Screen (`src/app/(tabs)/index.tsx`):** 2-column `FlatList` of community-designed hoodies with search, category filter chips, and `RefreshControl` pull-to-refresh.
-- **Details Screen (`src/app/product/[id].tsx`):** Reads `id` via `useLocalSearchParams`, loads hoodie details, lets users pick a size (`XS`–`XL`), add to bag, favorite, edit, or delete.
+- **List Screen (`src/app/(tabs)/index.tsx`):** 2-column `FlatList` of community-designed hoodies with live search, `RefreshControl` pull-to-refresh, and loading/error/empty states.
+- **Details Screen (`src/app/product/[id].tsx`):** Reads `id` via `useLocalSearchParams`, loads hoodie details, lets users open the category collection (`/collection/[slug]`), pick a size (**XS – XXL**), add to bag, favorite, edit (`/product/edit/[id]`), or delete.
 
 ### 6. Data Source & Backend
-- **Backend:** **Nhost Cloud** (Auth + GraphQL Postgres) + local project storage API (`scripts/wavie-api-server.mjs`) managed with `@tanstack/react-query`.
-- **CRUD Operations:** Full `GET` (list & detail), `POST` (create/publish custom hoodies, orders, users, coupons), `PATCH/PUT` (edit hoodie, update user roles & order statuses), and `DELETE` (remove hoodies, users, coupons), with loading, error, and empty UI states.
+- **Backend:** **Nhost Auth** + **Wavie REST API** (`scripts/wavie-api-server.mjs`, configured via `EXPO_PUBLIC_WAVIE_API_URL` in production) managed with `@tanstack/react-query`.
+- **CRUD Operations:** Full `GET` (list & detail), `POST` (publish custom hoodies, orders, users, coupons), `PATCH/PUT` (edit hoodie details, update user roles & order statuses), and `DELETE` (remove hoodies, users, coupons), with explicit error reporting and retry states.
 
 ### 7. Forms & Validation
-- **Forms:** Login (`/(auth)/login`), Registration (`/(auth)/register`), Product Create/Edit (`src/components/product-form.tsx`), Custom Hoodie Studio (`/(tabs)/studio`), Privileged Panel forms (Users, Flexible Coupons, EUR Pricing Calculator).
-- **Non-Text Inputs:** `@react-native-community/slider` (RGB, brush size/opacity, scale/rotation, price), `Switch` (VAT/Input VAT toggles, featured toggle), custom segmented pickers, and interactive touch/mouse drawing canvas.
-- **Validation (`src/utils/validation.ts`):** Email (required + regex), Password (required + min length + letters & numbers + confirmation match), Product title/price/stock rules.
+- **Forms:** Login (`/(auth)/login`), Registration (`/(auth)/register`), Product Create/Edit (`src/components/product-form.tsx`), Custom Hoodie Studio (`/(tabs)/studio`), Shopping Bag (`/(tabs)/bag`), and Privileged Panel forms.
+- **Non-Text Inputs:** `@react-native-community/slider`, `Switch`, custom segmented pickers, and interactive touch/mouse drawing canvas.
+- **Validation (`src/utils/validation.ts`):** Email (required + regex), Password (required + min 9 chars + letters & numbers + confirmation match), Studio Hoodie Name & Retail Price rules, and Product Form rules.
 - **Keyboard & Safe Area:** `KeyboardAvoidingView`, `ScrollView` (`keyboardShouldPersistTaps="handled"`), `SafeAreaView`, and `StatusBar`.
 
 ### 8. Native Device Features
-- **Camera & Photo Library (`expo-image-picker`):** Upload multiple custom photos onto the hoodie in Studio, update profile avatar, and attach garment images.
-- **Biometrics (`expo-local-authentication`):** Face ID / Fingerprint verification support.
-- **Haptics (`expo-haptics`):** Tactile feedback on buttons and favorites.
+- **Camera & Photo Library (`expo-image-picker`):** Upload multiple custom photos onto hoodies in Studio, update profile avatar via camera/gallery, and attach garment images (configured with iOS `infoPlist` and Android `CAMERA` / `READ_MEDIA_IMAGES` permissions in `app.json`).
+- **Biometrics (`expo-local-authentication`):** Face ID / Fingerprint **Biometric Action Lock** toggle in Profile (`Wavie Club`) to guard destructive actions such as deleting published hoodies.
+- **Haptics (`expo-haptics`):** Tactile feedback on interactions and favorites.

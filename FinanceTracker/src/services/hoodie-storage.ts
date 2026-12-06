@@ -1,8 +1,6 @@
-import { getWavieApiBase } from '@/services/api-base';
-import { BoutiqueProduct } from '@/services/nhost';
+import { requireWavieApiBase } from '@/services/api-base';
+import { BoutiqueProduct, ProductInput } from '@/services/nhost';
 import { HoodieObjectLayer, StudioLayer } from '@/utils/ai-designer';
-
-const API_BASE = getWavieApiBase();
 
 export interface SaveCustomHoodiePayload {
   title: string;
@@ -41,7 +39,8 @@ export interface SaveCustomHoodiePayload {
 export async function saveHoodieToProjectStorage(
   payload: SaveCustomHoodiePayload
 ): Promise<{ product: BoutiqueProduct; storageFolder: string }> {
-  const res = await fetch(`${API_BASE}/api/storage/hoodies`, {
+  const apiBase = requireWavieApiBase();
+  const res = await fetch(`${apiBase}/api/storage/hoodies`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -54,31 +53,60 @@ export async function saveHoodieToProjectStorage(
 }
 
 export async function fetchStoredHoodies(): Promise<BoutiqueProduct[]> {
+  const apiBase = requireWavieApiBase();
+  let res: Response;
   try {
-    const res = await fetch(`${API_BASE}/api/storage/hoodies`, { cache: 'no-store' });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { products?: BoutiqueProduct[] };
-    return data.products ?? [];
+    res = await fetch(`${apiBase}/api/storage/hoodies`, { cache: 'no-store' });
   } catch {
-    return [];
+    throw new Error(`Unable to reach Wavie API server at ${apiBase}. Check your internet connection.`);
   }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data?.error || `Failed to load hoodies (${res.status})`);
+  }
+  const data = (await res.json()) as { products?: BoutiqueProduct[] };
+  return data.products ?? [];
 }
 
 export async function fetchStoredHoodieById(id: string): Promise<BoutiqueProduct | null> {
+  const apiBase = requireWavieApiBase();
+  let res: Response;
   try {
-    const res = await fetch(`${API_BASE}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
+    res = await fetch(`${apiBase}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
       cache: 'no-store',
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { product?: BoutiqueProduct | null };
-    return data.product ?? null;
   } catch {
-    return null;
+    throw new Error(`Unable to reach Wavie API server at ${apiBase}. Check your internet connection.`);
   }
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data?.error || `Failed to load hoodie (${res.status})`);
+  }
+  const data = (await res.json()) as { product?: BoutiqueProduct | null };
+  return data.product ?? null;
+}
+
+export async function updateStoredHoodie(
+  id: string,
+  patch: Partial<ProductInput>
+): Promise<BoutiqueProduct> {
+  const apiBase = requireWavieApiBase();
+  const res = await fetch(`${apiBase}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, ...patch }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.product) {
+    throw new Error(data?.error || `Storage update failed (${res.status})`);
+  }
+  return data.product as BoutiqueProduct;
 }
 
 export async function deleteStoredHoodie(id: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
+  const apiBase = requireWavieApiBase();
+  const res = await fetch(`${apiBase}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
   if (!res.ok) {

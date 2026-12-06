@@ -123,3 +123,37 @@ export function validateProductForm(values: {
 
   return { isValid: Object.keys(errors).length === 0, errors };
 }
+
+export function validateStudioPublishForm(values: {
+  title: string;
+  price: string;
+}): ValidationResult<'title' | 'price'> {
+  const errors: Partial<Record<'title' | 'price', string>> = {};
+
+  const trimmedTitle = values.title.trim();
+  if (!trimmedTitle) {
+    errors.title = 'Hoodie name is required.';
+  } else if (trimmedTitle.length < 3) {
+    errors.title = 'Hoodie name must be at least 3 characters.';
+  } else if (trimmedTitle.length > 60) {
+    errors.title = 'Hoodie name must be 60 characters or less.';
+  } else if (!/[A-Za-z0-9\u0400-\u04FF]/.test(trimmedTitle)) {
+    errors.title = 'Hoodie name must contain letters or numbers.';
+  }
+
+  const normalizedPrice = values.price.trim().replace(',', '.');
+  const parsedPrice = Number(normalizedPrice);
+  if (!normalizedPrice) {
+    errors.price = 'Retail price is required.';
+  } else if (!/^\d+(\.\d{1,2})?$/.test(normalizedPrice) || Number.isNaN(parsedPrice)) {
+    errors.price = 'Enter a valid numeric price (e.g. 35 or 49.99).';
+  } else if (parsedPrice <= 0) {
+    errors.price = 'Price must be greater than 0 €.';
+  } else if (parsedPrice < 15) {
+    errors.price = 'Minimum retail price is 15 €.';
+  } else if (parsedPrice > 500) {
+    errors.price = 'Maximum retail price is 500 €.';
+  }
+
+  return { isValid: Object.keys(errors).length === 0, errors };
+}

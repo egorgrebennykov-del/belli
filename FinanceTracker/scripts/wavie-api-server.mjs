@@ -15,7 +15,7 @@ const COUPONS_FILE = path.join(ADMIN_DIR, 'coupons.json');
 const PRICING_FILE = path.join(ADMIN_DIR, 'pricing.json');
 const ROYALTIES_FILE = path.join(ADMIN_DIR, 'royalties.json');
 
-const PORT = Number(process.env.WAVIE_API_PORT || 8082);
+const PORT = Number(process.env.PORT || process.env.WAVIE_API_PORT || 8082);
 
 function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -195,7 +195,7 @@ function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   });
   res.end(JSON.stringify(data));
@@ -242,18 +242,41 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     });
     res.end();
     return;
   }
 
-  const reqOrigin = `http://${req.headers.host || `localhost:${PORT}`}`;
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const reqOrigin = `${proto}://${req.headers.host || `localhost:${PORT}`}`;
   const url = new URL(req.url || '/', reqOrigin);
   const pathname = url.pathname;
 
   try {
+    // Health check endpoint for cloud hosts (Render / Railway / Fly.io)
+    if (pathname === '/health' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, service: 'wavie-api', timestamp: new Date().toISOString() });
+    }
+
+    // Static mockup files (/mockups/...)
+    if (pathname.startsWith('/mockups/')) {
+      const safeRel = pathname.replace(/^\/mockups\//, '').replace(/\.\./g, '');
+      const fullPath = path.join(ROOT_DIR, 'public', 'mockups', safeRel);
+      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=86400',
+        });
+        fs.createReadStream(fullPath).pipe(res);
+        return;
+      }
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
     // CORS-safe Image Proxy for Web Canvas export (/api/proxy-image?url=...)
     if (pathname === '/api/proxy-image' && req.method === 'GET') {
       const target = url.searchParams.get('url');
@@ -363,30 +386,31 @@ const server = http.createServer(async (req, res) => {
             layers: Array.isArray(body.layers) ? body.layers : [],
           };
           fs.writeFileSync(specPath, JSON.stringify(specData), 'utf8');
-          try {
-            execFileSync(
-              'powershell',
-              [
-                '-NoProfile',
-                '-ExecutionPolicy',
-                'Bypass',
-                '-File',
-                path.join(__dirname, 'render-hoodie-server.ps1'),
-                '-SpecPath',
-                specPath,
-                '-MockupsDir',
-                path.join(ROOT_DIR, 'public', 'mockups'),
-                '-OutPath',
-                hoodieOutPath,
-              ],
-              { timeout: 25000, stdio: 'pipe' }
-            );
-          } catch (renderErr) {
-            console.error('[Wavie API] Server hoodie render failed:', renderErr?.message || renderErr);
+          if (process.platform === 'win32') {
+            try {
+              execFileSync(
+                'powershell',
+                [
+                  '-NoProfile',
+                  '-ExecutionPolicy',
+                  'Bypass',
+                  '-File',
+                  path.join(__dirname, 'render-hoodie-server.ps1'),
+                  '-SpecPath',
+                  specPath,
+                  '-MockupsDir',
+                  path.join(ROOT_DIR, 'public', 'mockups'),
+                  '-OutPath',
+                  hoodieOutPath,
+                ],
+                { timeout: 25000, stdio: 'pipe' }
+              );
+            } catch (renderErr) {
+              console.error('[Wavie API] Server hoodie render failed:', renderErr?.message || renderErr);
+            }
           }
           if (!fs.existsSync(hoodieOutPath)) {
-            hoodiePublicPath =
-              'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=800&q=80';
+            hoodiePublicPath = `/mockups/hoodie-${specData.print_side}-cutout.png`;
           }
         }
 
@@ -449,6 +473,40 @@ const server = http.createServer(async (req, res) => {
           product: responseProduct,
           storageFolder: `public/storage/hoodies/${designId}`,
         });
+      }
+
+      if (req.method === 'PATCH' || req.method === 'PUT') {
+        const body = await readBody(req);
+        const id = url.searchParams.get('id') || body.id;
+        if (!id || !String(id).startsWith('custom-')) {
+          return sendJson(res, 400, { error: 'Valid custom hoodie id is required' });
+        }
+        const metaPath = path.join(STORAGE_ROOT, path.basename(String(id)), 'metadata.json');
+        if (!fs.existsSync(metaPath)) {
+          return sendJson(res, 404, { error: 'Hoodie not found' });
+        }
+        const existing = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        const updated = {
+          ...existing,
+          ...(body.title !== undefined ? { title: String(body.title).trim() } : {}),
+          ...(body.brand !== undefined ? { brand: String(body.brand).trim() } : {}),
+          ...(body.category !== undefined ? { category: body.category } : {}),
+          ...(body.price !== undefined ? { price: Number(body.price) } : {}),
+          ...(body.stock !== undefined ? { stock: Number(body.stock) } : {}),
+          ...(body.description !== undefined ? { description: String(body.description).trim() } : {}),
+          ...(body.featured !== undefined ? { featured: Boolean(body.featured) } : {}),
+          ...(body.image !== undefined && body.image ? { image: String(body.image) } : {}),
+          updated_at: new Date().toISOString(),
+        };
+        fs.writeFileSync(metaPath, JSON.stringify(updated, null, 2), 'utf8');
+        const responseProduct = {
+          ...updated,
+          image:
+            updated.image && (updated.image.startsWith('/storage/') || updated.image.startsWith('/mockups/'))
+              ? `${reqOrigin}${updated.image}`
+              : updated.image,
+        };
+        return sendJson(res, 200, { product: responseProduct });
       }
 
       if (req.method === 'DELETE') {
@@ -567,6 +625,7 @@ const server = http.createServer(async (req, res) => {
             couponCode: body.couponCode || null,
             giftName: body.giftName || null,
             status: 'Pending',
+            paymentStatus: 'Unpaid',
             createdAt: new Date().toISOString(),
           };
           const nextOrders = [newOrder, ...orders];

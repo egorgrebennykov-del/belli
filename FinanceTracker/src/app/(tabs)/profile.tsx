@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -35,6 +35,9 @@ export default function ProfileScreen() {
     isPrivileged,
     hasRole,
     toggleUserRole,
+    biometricsEnabled,
+    biometricsAvailable,
+    toggleBiometrics,
     logout,
     updateAvatar,
   } = useAuth();
@@ -371,6 +374,46 @@ export default function ProfileScreen() {
             </View>
           </View>
         ) : null}
+
+        {/* Biometric Security Card (Native Face ID / Fingerprint) */}
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderRadius: radius.lg,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: spacing.md,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: spacing.md,
+          }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[typography.cardTitle, { color: colors.text }]}>
+              Biometric Action Lock
+            </Text>
+            <Text style={[typography.caption, { color: colors.textSecondary }]}>
+              {biometricsAvailable
+                ? 'Require Face ID or Fingerprint before deleting published hoodies.'
+                : 'Biometric hardware is unavailable or not enrolled on this device.'}
+            </Text>
+          </View>
+          <Switch
+            value={biometricsEnabled}
+            disabled={!biometricsAvailable}
+            onValueChange={async (next) => {
+              const ok = await toggleBiometrics(next);
+              if (next && !ok) {
+                Alert.alert(
+                  'Biometric Verification Cancelled',
+                  'Could not verify Face ID / Fingerprint. Biometric lock remains off.'
+                );
+              }
+            }}
+            trackColor={{ false: colors.border, true: colors.accentSoft }}
+            thumbColor={biometricsEnabled ? colors.accent : colors.surface}
+          />
+        </View>
 
         <BelliButton title="Sign Out" variant="danger" onPress={logout} />
       </ScrollView>

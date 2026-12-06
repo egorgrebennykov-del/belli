@@ -1,9 +1,11 @@
--- Wavie Hoodie Store Schema for Nhost Postgres (with full custom design & RGB metadata)
+-- Wavie Hoodie Store Schema for Nhost Postgres (Non-Destructive Migration)
 -- Run in Nhost Dashboard -> Database -> SQL Editor
+-- Then in Hasura Console -> Data -> Track tables (products, orders, coupons) and set role permissions:
+--   - public: SELECT on products (where is_community_design = true)
+--   - user: SELECT/INSERT on products, UPDATE/DELETE on products where creator_id = X-Hasura-User-Id;
+--           INSERT/SELECT on orders where user_id = X-Hasura-User-Id; SELECT on coupons (where active = true).
 
-DROP TABLE IF EXISTS public.products CASCADE;
-
-CREATE TABLE public.products (
+CREATE TABLE IF NOT EXISTS public.products (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   title text NOT NULL,
   brand text NOT NULL DEFAULT 'Wavie Core',
@@ -30,9 +32,44 @@ CREATE TABLE public.products (
   artwork_x integer NOT NULL DEFAULT 50,
   artwork_y integer NOT NULL DEFAULT 46,
   artwork_scale numeric(4, 2) NOT NULL DEFAULT 0.78,
-  selected_size text NOT NULL DEFAULT 'M',
+  selected_size text NOT NULL DEFAULT 'ALL',
+  available_sizes text[] NOT NULL DEFAULT ARRAY['XS','S','M','L','XL','XXL'],
   objects_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+  creator_id uuid NULL,
+  creator_username text NULL,
+  creator_name text NULL,
+  royalty_percent integer NOT NULL DEFAULT 10 CHECK (royalty_percent = 0 OR royalty_percent = 10),
+  is_community_design boolean NOT NULL DEFAULT true,
+  sales_count integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.coupons (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  code text UNIQUE NOT NULL,
+  name text NOT NULL DEFAULT '',
+  active boolean NOT NULL DEFAULT true,
+  starts_at timestamptz NOT NULL DEFAULT now(),
+  ends_at timestamptz NULL,
+  action jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NULL,
+  customer_email text NOT NULL,
+  customer_name text NOT NULL,
+  items jsonb NOT NULL DEFAULT '[]'::jsonb,
+  total numeric(10, 2) NOT NULL CHECK (total >= 0),
+  shipping_cost numeric(10, 2) NOT NULL DEFAULT 0,
+  discount_amount numeric(10, 2) NOT NULL DEFAULT 0,
+  coupon_id uuid NULL REFERENCES public.coupons(id) ON DELETE SET NULL,
+  coupon_code text NULL,
+  gift_name text NULL,
+  status text NOT NULL DEFAULT 'Pending',
+  payment_status text NOT NULL DEFAULT 'Unpaid',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 

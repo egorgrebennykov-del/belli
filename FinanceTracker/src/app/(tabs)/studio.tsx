@@ -38,6 +38,7 @@ import {
   VINTAGE_POSTER_MASK_SVG,
 } from '@/utils/ai-designer';
 import { renderHoodieToPngBase64 } from '@/utils/render-hoodie-canvas';
+import { validateStudioPublishForm } from '@/utils/validation';
 
 type StudioTab = 'fabric' | 'layers' | 'draw' | 'text' | 'photos' | 'publish';
 type CanvasMode = 'select' | 'draw';
@@ -280,6 +281,10 @@ export default function CustomHoodieStudioScreen() {
   const royaltyPercent = 10;
   const [syncError, setSyncError] = useState<string | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
+  const [publishFieldErrors, setPublishFieldErrors] = useState<{
+    title?: string;
+    price?: string;
+  }>({});
 
   useEffect(() => {
     ensureStudioFontsLoaded();
@@ -921,7 +926,12 @@ export default function CustomHoodieStudioScreen() {
   // Save / Publish / Add to Bag
   const syncMutation = useMutation({
     mutationFn: async (mode: 'bag' | 'publish') => {
-      const parsedPrice = Math.max(15, Number(retailPrice.replace(',', '.')) || 35);
+      const check = validateStudioPublishForm({ title, price: retailPrice });
+      if (!check.isValid) {
+        setPublishFieldErrors(check.errors);
+        throw new Error(check.errors.title || check.errors.price || 'Please fix the highlighted fields.');
+      }
+      const parsedPrice = Number(retailPrice.trim().replace(',', '.'));
       if (mode === 'publish' && !user) {
         throw new Error('Sign in to publish your hoodie design and earn royalties on your account.');
       }
@@ -2803,7 +2813,13 @@ export default function CustomHoodieStudioScreen() {
             label="Hoodie Name"
             placeholder="Midnight Wave Custom"
             value={title}
-            onChangeText={setTitle}
+            onChangeText={(text) => {
+              setTitle(text);
+              if (publishFieldErrors.title) {
+                setPublishFieldErrors((prev) => ({ ...prev, title: undefined }));
+              }
+            }}
+            error={publishFieldErrors.title}
           />
 
           <View
@@ -2831,7 +2847,13 @@ export default function CustomHoodieStudioScreen() {
                 placeholder="35"
                 keyboardType="decimal-pad"
                 value={retailPrice}
-                onChangeText={setRetailPrice}
+                onChangeText={(text) => {
+                  setRetailPrice(text);
+                  if (publishFieldErrors.price) {
+                    setPublishFieldErrors((prev) => ({ ...prev, price: undefined }));
+                  }
+                }}
+                error={publishFieldErrors.price}
               />
             </View>
             <View style={{ flex: 1.4, gap: 6 }}>
@@ -2897,21 +2919,37 @@ export default function CustomHoodieStudioScreen() {
 
           <View style={{ gap: spacing.xs }}>
             <BelliButton
-              title={`Publish to Store & Earn ${royaltyPercent}% (€${(Number(retailPrice.replace(',', '.')) || 35).toFixed(2)})`}
+              title={
+                Number.isFinite(Number(retailPrice.trim().replace(',', '.'))) &&
+                Number(retailPrice.trim().replace(',', '.')) > 0
+                  ? `Publish to Store & Earn ${royaltyPercent}% (${Number(retailPrice.trim().replace(',', '.')).toFixed(2)} €)`
+                  : `Publish to Store & Earn ${royaltyPercent}%`
+              }
               loading={syncMutation.isPending}
               onPress={() => {
                 setSyncError(null);
                 setPublishNotice(null);
+                const check = validateStudioPublishForm({ title, price: retailPrice });
+                setPublishFieldErrors(check.errors);
+                if (!check.isValid) return;
                 syncMutation.mutate('publish');
               }}
             />
             <BelliButton
-              title={`Order for Myself — Add to Bag (€${(Number(retailPrice.replace(',', '.')) || 35).toFixed(2)})`}
+              title={
+                Number.isFinite(Number(retailPrice.trim().replace(',', '.'))) &&
+                Number(retailPrice.trim().replace(',', '.')) > 0
+                  ? `Order for Myself — Add to Bag (${Number(retailPrice.trim().replace(',', '.')).toFixed(2)} €)`
+                  : 'Order for Myself — Add to Bag'
+              }
               variant="secondary"
               loading={syncMutation.isPending}
               onPress={() => {
                 setSyncError(null);
                 setPublishNotice(null);
+                const check = validateStudioPublishForm({ title, price: retailPrice });
+                setPublishFieldErrors(check.errors);
+                if (!check.isValid) return;
                 syncMutation.mutate('bag');
               }}
             />
@@ -2925,10 +2963,11 @@ export default function CustomHoodieStudioScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined}>
+        behavior={process.env.EXPO_OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           ref={scrollViewRef}
           scrollEnabled={!isCanvasInteracting}
+          keyboardShouldPersistTaps="handled"
           onScrollEndDrag={refreshCanvasMeasure}
           onMomentumScrollEnd={refreshCanvasMeasure}
           contentContainerStyle={{

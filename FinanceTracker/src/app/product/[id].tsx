@@ -125,9 +125,29 @@ export default function ProductDetailsScreen() {
               gap: spacing.md,
             }}>
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={[typography.micro, { color: colors.accent }]}>
-                {product.brand} · {product.category}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                <Text style={[typography.micro, { color: colors.textMuted }]}>{product.brand}</Text>
+                <Pressable
+                  onPress={() =>
+                    router.push({
+                      pathname: '/collection/[slug]',
+                      params: { slug: product.category },
+                    })
+                  }
+                  style={({ pressed }) => ({
+                    paddingHorizontal: spacing.sm,
+                    paddingVertical: 3,
+                    borderRadius: radius.pill,
+                    backgroundColor: colors.accentTint,
+                    borderWidth: 1,
+                    borderColor: colors.accent,
+                    opacity: pressed ? 0.8 : 1,
+                  })}>
+                  <Text style={[typography.micro, { color: colors.accent }]}>
+                    {product.category} Collection →
+                  </Text>
+                </Pressable>
+              </View>
               <Text selectable style={[typography.screenTitle, { color: colors.text }]}>
                 {product.title}
               </Text>
@@ -157,7 +177,7 @@ export default function ProductDetailsScreen() {
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
             <Text style={[typography.screenTitle, { color: colors.accent }]}>
-              ${Number(product.price).toFixed(2)}
+              {Number(product.price).toFixed(2)} €
             </Text>
             <View
               style={{

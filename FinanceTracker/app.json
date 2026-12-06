@@ -18,6 +18,12 @@
     },
     "android": {
       "package": "com.egorgrebennykov.wavie",
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0B0A10",
         "foregroundImage": "./assets/images/wavie-icon-square.png",
@@ -44,6 +50,19 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Wavie uses your photo library to upload custom hoodie prints and your profile avatar.",
+          "cameraPermission": "Wavie uses the camera to capture hoodie photos and your profile avatar."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Wavie uses Face ID / Biometrics to protect sensitive studio actions."
+        }
+      ],
       [
         "expo-splash-screen",
         {

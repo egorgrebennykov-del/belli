@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { Link } from 'expo-router';
@@ -31,6 +39,7 @@ export default function BagScreen() {
   } | null>(null);
   const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   const isVip = hasRole('VIP');
   const baseShipping =
@@ -110,48 +119,59 @@ export default function BagScreen() {
   };
 
   const executeOrderPlacement = async () => {
+    if (placing || bag.length === 0) return;
     setPlacing(true);
+    setOrderError(null);
     try {
       const validCoupon = couponEval?.valid ? appliedCoupon : null;
-      if (process.env.EXPO_OS === 'web') {
-        await submitOrderRecord({
-          customerEmail: user?.email || 'guest@wavie.store',
-          customerName: user?.displayName || 'Guest Customer',
-          total: finalTotal,
-          shippingCost: effectiveShipping,
-          discountAmount: totalDiscount,
-          couponId: validCoupon?.id ?? null,
-          couponCode: validCoupon?.code ?? (vipFallbackDeduction > 0 ? 'VIP15' : null),
-          giftName: couponEval?.valid ? couponEval.giftName ?? null : null,
-          userId: user?.id ?? null,
-          items: bag.map((b) => ({
-            id: b.product.id,
-            title: b.product.title,
-            image: b.product.image,
-            size: b.size,
-            quantity: b.quantity,
-            price: Number(b.product.price),
-            primary_hex: b.product.primary_hex,
-            primary_r: b.product.primary_r,
-            primary_g: b.product.primary_g,
-            primary_b: b.product.primary_b,
-            creatorId: b.product.creator_id ?? null,
-            creatorUsername: b.product.creator_username ?? null,
-            creatorName: b.product.creator_name ?? null,
-            royaltyPercent: b.product.royalty_percent ?? 0,
-          })),
-        }).catch(() => {});
-        queryClient.invalidateQueries({ queryKey: ['creator-wallet'] });
-        queryClient.invalidateQueries({ queryKey: ['nhost-products'] });
-      }
+      const createdOrder = await submitOrderRecord({
+        customerEmail: user?.email || 'guest@wavie.store',
+        customerName: user?.displayName || 'Guest Customer',
+        total: finalTotal,
+        shippingCost: effectiveShipping,
+        discountAmount: totalDiscount,
+        couponId: validCoupon?.id ?? null,
+        couponCode: validCoupon?.code ?? (vipFallbackDeduction > 0 ? 'VIP15' : null),
+        giftName: couponEval?.valid ? couponEval.giftName ?? null : null,
+        userId: user?.id ?? null,
+        items: bag.map((b) => ({
+          id: b.product.id,
+          title: b.product.title,
+          image: b.product.image,
+          size: b.size,
+          quantity: b.quantity,
+          price: Number(b.product.price),
+          primary_hex: b.product.primary_hex,
+          primary_r: b.product.primary_r,
+          primary_g: b.product.primary_g,
+          primary_b: b.product.primary_b,
+          creatorId: b.product.creator_id ?? null,
+          creatorUsername: b.product.creator_username ?? null,
+          creatorName: b.product.creator_name ?? null,
+          royaltyPercent: b.product.royalty_percent ?? 0,
+        })),
+      });
+      queryClient.invalidateQueries({ queryKey: ['creator-wallet'] });
+      queryClient.invalidateQueries({ queryKey: ['nhost-products'] });
 
       const giftNote =
-        couponEval?.valid && couponEval.giftName ? ` + 🎁 ${couponEval.giftName}` : '';
-      setLastOrderSummary(`Order total $${finalTotal.toFixed(2)}${giftNote} has been saved.`);
+        couponEval?.valid && couponEval.giftName ? ` + Bonus: ${couponEval.giftName}` : '';
+      setLastOrderSummary(
+        `Order #${createdOrder.id} submitted (${finalTotal.toFixed(2)} €${giftNote}). Order status: Pending · Payment: Unpaid.`
+      );
       clearBag();
       setAppliedCoupon(null);
       setCouponFeedback(null);
       setOrderPlaced(true);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not submit your order. Please check your connection and try again.';
+      setOrderError(msg);
+      if (process.env.EXPO_OS !== 'web') {
+        Alert.alert('Order Failed', msg);
+      }
     } finally {
       setPlacing(false);
     }
@@ -214,8 +234,12 @@ export default function BagScreen() {
           }
         />
       ) : (
-        <>
-          <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={process.env.EXPO_OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView
+            contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}
+            keyboardShouldPersistTaps="handled">
             {bag.map((entry) => (
               <View
                 key={`${entry.product.id}-${entry.size}`}
@@ -487,9 +511,27 @@ export default function BagScreen() {
               </Text>
             </View>
 
-            <BelliButton title="Complete Hoodie Order" loading={placing} onPress={handleCheckout} />
+            {orderError ? (
+              <View
+                style={{
+                  backgroundColor: colors.dangerTint,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: colors.danger,
+                  padding: spacing.sm,
+                }}>
+                <Text style={[typography.caption, { color: colors.danger }]}>{orderError}</Text>
+              </View>
+            ) : null}
+
+            <BelliButton
+              title="Submit Hoodie Order"
+              loading={placing}
+              disabled={placing}
+              onPress={handleCheckout}
+            />
           </View>
-        </>
+        </KeyboardAvoidingView>
       )}
     </SafeAreaView>
   );

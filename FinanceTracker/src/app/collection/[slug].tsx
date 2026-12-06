@@ -1,7 +1,7 @@
 import React from 'react';
 import { FlatList, RefreshControl, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { BelliStateView } from '@/components/belli-ui';
 import { ProductCard } from '@/components/product-card';
@@ -15,6 +15,7 @@ export default function CollectionScreen() {
   const categoryName = slug || 'All';
 
   const colors = useBelliColors();
+  const router = useRouter();
   const { accessToken } = useAuth();
   const { favoriteIds, toggleFavorite } = useBag();
 
@@ -53,7 +54,7 @@ export default function CollectionScreen() {
           keyExtractor={(item) => item.id}
           numColumns={2}
           contentContainerStyle={{ padding: spacing.md, gap: spacing.md, flexGrow: 1 }}
-          columnWrapperStyle={{ gap: spacing.md }}
+          columnWrapperStyle={{ justifyContent: 'space-between' }}
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
@@ -74,26 +75,30 @@ export default function CollectionScreen() {
                 gap: spacing.xs,
               }}>
               <Text style={[typography.micro, { color: colors.accent }]}>
-                ✦ BELLI CAPSULE COLLECTION
+                ✦ WAVIE CAPSULE COLLECTION
               </Text>
               <Text style={[typography.screenTitle, { color: colors.text }]}>{categoryName}</Text>
               <Text style={[typography.body, { color: colors.textSecondary }]}>
-                {products.length} pieces in Nhost database.
+                {products.length} {products.length === 1 ? 'hoodie' : 'hoodies'} in this collection.
               </Text>
             </View>
           }
           renderItem={({ item }) => (
-            <ProductCard
-              product={item}
-              isFavorite={favoriteIds.includes(item.id)}
-              onToggleFavorite={toggleFavorite}
-            />
+            <View style={{ width: '48.2%' }}>
+              <ProductCard
+                product={item}
+                isFavorite={favoriteIds.includes(item.id)}
+                onToggleFavorite={toggleFavorite}
+              />
+            </View>
           )}
           ListEmptyComponent={
             <BelliStateView
               mode="empty"
-              title="No pieces in this capsule"
-              message="Add a piece in this category or check back soon."
+              title={`No ${categoryName} hoodies yet`}
+              message="Design and publish a hoodie in Studio to launch this collection."
+              actionLabel="Open Hoodie Studio"
+              onAction={() => router.push('/(tabs)/studio')}
             />
           }
         />
