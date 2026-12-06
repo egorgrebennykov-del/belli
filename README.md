@@ -6,13 +6,12 @@
 
 ---
 
-## Android APK Download
+## Android APK Download & Cloud Deployment
 
-- **Previous Preview APK (v1.0.0):** [Download Wavie Android APK](https://expo.dev/artifacts/eas/B1a5ZCq0h05XrwitkHhOLGiKi5VDK8BoG6t9uIMHP80.apk)
-- **EAS Build Page:** [View EAS Build (`ef301f4c-e661-4d47-b138-206da5a3b00f`)](https://expo.dev/accounts/egor08/projects/wavie/builds/ef301f4c-e661-4d47-b138-206da5a3b00f)
-- **Package ID:** `com.egorgrebennykov.wavie` · **Build Profile:** `preview` (`internal`, `buildType: apk`)
-
-> **Important for Standalone APK:** Set `EXPO_PUBLIC_WAVIE_API_URL` to your deployed HTTPS Wavie API endpoint in `FinanceTracker/eas.json` before running `npx eas-cli build --platform android --profile preview` so the standalone APK connects to your cloud backend without a local PC.
+- **Direct APK Download:** [Download Wavie Android APK (v1.0.0)](https://expo.dev/artifacts/eas/tYro9eQ_vh08g7QxpXRLJegjE44u129y0cj52z_pFkI.apk)
+- **EAS Build Page:** [View EAS Build (`5fc3149b-8869-4ba3-ad4a-d550e52b742e`)](https://expo.dev/accounts/egor08/projects/wavie/builds/5fc3149b-8869-4ba3-ad4a-d550e52b742e)
+- **Live Cloud Web & API (EAS Hosting):** [https://wavie.expo.app](https://wavie.expo.app) (`GET /api/health` verified)
+- **Package ID:** `com.egorgrebennykov.wavie` · **Build Profile:** `preview` (`internal`, `buildType: apk`, `EXPO_PUBLIC_WAVIE_API_URL=https://wavie.expo.app`)
 
 ---
 
