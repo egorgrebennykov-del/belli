@@ -12,3 +12,9 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false
+      - key: EXPO_PUBLIC_NHOST_SUBDOMAIN
+        sync: false
+      - key: EXPO_PUBLIC_NHOST_REGION
+        value: eu-central-1
+      - key: EXPO_PUBLIC_NHOST_AUTH_URL
+        sync: false

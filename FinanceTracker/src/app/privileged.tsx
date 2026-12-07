@@ -603,7 +603,7 @@ export default function PrivilegedPanelScreen() {
                             {isPriv ? 'Demote to User' : '★ Promote to Privileged'}
                           </Text>
                         </Pressable>
-                        {u.id !== 'test_vip_1' ? (
+                        {u.id !== user?.id ? (
                           <Pressable
                             onPress={() => deleteUserMut.mutate(u.id)}
                             style={{

@@ -11,28 +11,33 @@ import {
   UserRole,
 } from '@/services/nhost';
 import { deleteSecureItem, getSecureItem, setSecureItem } from '@/services/secure-storage';
-import { hashPassword } from '@/utils/crypto';
 import { isPrivilegedUser, resolveUserRoles } from '@/utils/roles';
 
 const SESSION_KEY = 'belli_nhost_session';
 const BIOMETRICS_KEY = 'belli_biometrics_enabled';
 
-const TEST_ACCOUNTS = [
-  {
-    id: 'test_vip_1',
-    username: 'test_vip_1',
-    email: 'test_vip_1@wavie.store',
-    password: 'test_vip_1',
-    roles: ['VIP', 'Developer'] as UserRole[],
-  },
-  {
-    id: 'test_user_1',
-    username: 'test_user_1',
-    email: 'test_user_1@wavie.store',
-    password: 'test_user_1',
-    roles: ['User'] as UserRole[],
-  },
-];
+/**
+ * Decodes signed Nhost JWT Hasura claims for UI display only.
+ * Actual authorization is ALWAYS enforced server-side via RS256 JWKS verification.
+ */
+function extractRolesFromJwtForUi(accessToken?: string): UserRole[] {
+  if (!accessToken) return ['User'];
+  try {
+    const parts = accessToken.split('.');
+    if (parts.length !== 3) return ['User'];
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = JSON.parse(atob(base64)) as Record<string, unknown>;
+    const hasura = (json['https://hasura.io/jwt/claims'] || {}) as Record<string, unknown>;
+    const allowed = Array.isArray(hasura['x-hasura-allowed-roles'])
+      ? (hasura['x-hasura-allowed-roles'] as unknown[]).map((r) => String(r))
+      : [];
+    const defRole = hasura['x-hasura-default-role'] ? [String(hasura['x-hasura-default-role'])] : [];
+    const combined = [...defRole, ...allowed];
+    return resolveUserRoles({ roles: combined });
+  } catch {
+    return ['User'];
+  }
+}
 
 interface AuthContextValue {
   user: NhostUser | null;
@@ -43,8 +48,7 @@ interface AuthContextValue {
   biometricsEnabled: boolean;
   biometricsAvailable: boolean;
   hasRole: (role: UserRole) => boolean;
-  toggleUserRole: (role: UserRole) => Promise<void>;
-  login: (identifier: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
   register: (input: {
     firstName: string;
     lastName: string;
@@ -83,16 +87,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (rawSession) {
           const parsed = JSON.parse(rawSession) as NhostSession;
-          if (parsed?.refreshToken === 'local-vip-refresh') {
-            if (active) setSession(parsed);
-          } else if (parsed?.refreshToken) {
+          // Purge any legacy mock/non-JWT sessions automatically
+          const isRealJwt =
+            typeof parsed?.accessToken === 'string' && parsed.accessToken.split('.').length === 3;
+          if (!parsed?.refreshToken || !isRealJwt) {
+            await deleteSecureItem(SESSION_KEY);
+          } else {
             try {
               const refreshed = await nhostRefreshSession(parsed.refreshToken);
+              const roles = extractRolesFromJwtForUi(refreshed.accessToken);
               const merged: NhostSession = {
                 ...refreshed,
                 user: {
                   ...refreshed.user,
-                  roles: parsed.user?.roles?.length ? parsed.user.roles : ['User'],
+                  avatarUrl: refreshed.user.avatarUrl || parsed.user?.avatarUrl,
+                  roles,
                 },
               };
               if (active) {
@@ -100,14 +109,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 await setSecureItem(SESSION_KEY, JSON.stringify(merged));
               }
             } catch {
-              if (active && parsed.accessToken) {
-                setSession(parsed);
-              }
+              // Refresh failed (expired or revoked token) -> force clean sign-in
+              await deleteSecureItem(SESSION_KEY);
             }
           }
         }
       } catch {
-        // Ignore corrupted session
+        await deleteSecureItem(SESSION_KEY).catch(() => {});
       } finally {
         if (active) {
           setIsHydrated(true);
@@ -122,45 +130,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const persistSession = async (next: NhostSession) => {
-    setSession(next);
-    await setSecureItem(SESSION_KEY, JSON.stringify(next));
+    const roles = extractRolesFromJwtForUi(next.accessToken);
+    const enriched: NhostSession = {
+      ...next,
+      user: { ...next.user, roles },
+    };
+    setSession(enriched);
+    await setSecureItem(SESSION_KEY, JSON.stringify(enriched));
   };
 
-  const login = async (identifier: string, password: string) => {
-    const clean = identifier.trim().toLowerCase();
-
-    // Provisioned test accounts (test_vip_1 & test_user_1) verified with SHA-256 hash
-    const matchedTest = TEST_ACCOUNTS.find(
-      (acc) => clean === acc.username || clean === acc.email
-    );
-    if (matchedTest) {
-      const providedHash = await hashPassword(matchedTest.email, password);
-      const expectedHash = await hashPassword(matchedTest.email, matchedTest.password);
-
-      if (providedHash !== expectedHash) {
-        throw new Error(`Invalid password for ${matchedTest.username}.`);
-      }
-
-      await persistSession({
-        accessToken: `wavie-vip-token-${providedHash.slice(0, 16)}`,
-        refreshToken: 'local-vip-refresh',
-        user: {
-          id: matchedTest.id,
-          email: matchedTest.email,
-          displayName: matchedTest.username,
-          roles: matchedTest.roles,
-        },
-      });
-      return;
+  const login = async (email: string, password: string) => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new Error('Please enter a valid email address.');
     }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-      throw new Error(
-        'Enter your full email address (e.g. name@wavie.store), or use test_vip_1 / test_user_1.'
-      );
-    }
-
-    const nextSession = await nhostSignIn(clean, password);
+    const nextSession = await nhostSignIn(cleanEmail, password);
     await persistSession(nextSession);
   };
 
@@ -188,7 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const tokenToRevoke = session?.refreshToken;
     setSession(null);
     await deleteSecureItem(SESSION_KEY);
-    if (tokenToRevoke && tokenToRevoke !== 'local-vip-refresh') {
+    if (tokenToRevoke) {
       await nhostSignOut(tokenToRevoke);
     }
   };
@@ -209,21 +193,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const hasRole = (role: UserRole): boolean => {
     return resolvedRoles.includes(role);
-  };
-
-  const toggleUserRole = async (role: UserRole) => {
-    if (!session) return;
-    const currentRoles = session.user.roles ?? ['User'];
-    const exists = currentRoles.includes(role);
-    const nextRoles: UserRole[] = exists
-      ? currentRoles.filter((r) => r !== role)
-      : [...currentRoles, role];
-
-    const finalRoles: UserRole[] = nextRoles.length > 0 ? nextRoles : ['User'];
-    await persistSession({
-      ...session,
-      user: { ...session.user, roles: finalRoles },
-    });
   };
 
   const authenticateWithBiometrics = async (): Promise<boolean> => {
@@ -260,7 +229,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         biometricsEnabled,
         biometricsAvailable,
         hasRole,
-        toggleUserRole,
         login,
         register,
         logout,

@@ -26,8 +26,26 @@ npx expo start
 ```
 
 - Press `a` for Android Emulator, `i` for iOS Simulator, or scan the QR code with **Expo Go**.
-- **Test Privileged Account:** Username `test_vip_1` / Password `test_vip_1` (or register a new account via Nhost Auth).
-- **Cloud Backend Deployment:** `FinanceTracker/scripts/wavie-api-server.mjs` has zero external npm dependencies and runs on any Node.js cloud host (`PORT` env supported, health check at `GET /health`). A non-destructive PostgreSQL schema for Nhost is also included in `FinanceTracker/wavie_hoodies_schema.sql`.
+- **Authentication:** All users sign in or register through **Nhost Auth** (email + password, RS256 JWTs verified against Nhost JWKS on the backend). Production builds do **not** include hardcoded test accounts or mock sessions. For local development only, you may optionally set `EXPO_PUBLIC_ENABLE_DEV_DEMO=true` with a real Nhost test account in `FinanceTracker/.env.local` (see [`FinanceTracker/.env.example`](./FinanceTracker/.env.example)).
+
+---
+
+## Production Deployment & Environment Configuration
+
+### Required Backend Variables (Render / Node Host — never bundled in mobile app)
+Configured via [`render.yaml`](./render.yaml) (secrets marked `sync: false`, never committed to Git):
+- `NODE_ENV=production`
+- `DATABASE_URL` — **Required in production.** PostgreSQL connection string (e.g., from **Nhost Dashboard → Settings → Database**). If missing or unreachable in production, `wavie-api-server.mjs` fails fast (`exit 1`) and never silently falls back to ephemeral JSON files. Schema initialization is non-destructive (`CREATE TABLE IF NOT EXISTS`).
+- `EXPO_PUBLIC_NHOST_AUTH_URL` (or `EXPO_PUBLIC_NHOST_SUBDOMAIN` + `EXPO_PUBLIC_NHOST_REGION`) — Used by the backend to fetch Nhost's RS256 JWKS (`/.well-known/jwks.json`) for JWT verification.
+
+### Required Client / EAS Build Variables (`FinanceTracker/eas.json` / `.env`)
+- `EXPO_PUBLIC_WAVIE_API_URL` — Public HTTPS URL of the deployed Wavie API.
+- `EXPO_PUBLIC_NHOST_SUBDOMAIN`, `EXPO_PUBLIC_NHOST_REGION`, `EXPO_PUBLIC_NHOST_AUTH_URL`, `EXPO_PUBLIC_NHOST_GRAPHQL_URL`, `EXPO_PUBLIC_NHOST_STORAGE_URL`.
+- **Security Note:** No service-role keys, database passwords, or admin secrets are ever placed in the mobile/web bundle.
+
+### Server-Side Security & Data Integrity
+- **JWT & RBAC (`FinanceTracker/scripts/wavie-auth.mjs`):** Cryptographic RS256 JWKS verification on every protected route; rejects missing, malformed, unsigned, or expired tokens (`401`); enforces server-side Admin RBAC (`403`) on `/api/privileged/panel` and ownership checks on hoodie mutations.
+- **Orders, Coupons & Royalties (`FinanceTracker/scripts/wavie-orders.mjs`, `wavie-db.mjs`):** Server-side catalog price & stock validation, coupon rule/expiry/limit verification, trusted creator royalty calculation (10%), atomic PostgreSQL transactions (`BEGIN`/`COMMIT`/`ROLLBACK` with `FOR UPDATE` row locks), and `Idempotency-Key` replay protection.
 
 ---
 

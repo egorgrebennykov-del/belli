@@ -24,8 +24,21 @@ npx expo start
 ```
 
 - Press `a` for Android Emulator, `i` for iOS Simulator, or scan the QR code with **Expo Go**.
-- **Test Privileged Account:** Username `test_vip_1` / Password `test_vip_1` (or register a new account via Nhost Auth).
-- **Cloud Backend Deployment:** `scripts/wavie-api-server.mjs` has zero external npm dependencies and runs on any Node.js cloud host (`PORT` env supported, health check at `GET /health`). A non-destructive PostgreSQL schema for Nhost is also included in `wavie_hoodies_schema.sql`.
+- **Authentication:** All users sign in or register through **Nhost Auth** (email + password, RS256 JWTs verified against Nhost JWKS on the backend). Production builds do **not** include hardcoded test accounts or mock sessions. For local development only, you may optionally configure `EXPO_PUBLIC_ENABLE_DEV_DEMO=true` with a real Nhost account in `.env.local` (see [`.env.example`](./.env.example)).
+
+---
+
+## Production Setup & Environment Variables
+
+### Backend Server (`scripts/wavie-api-server.mjs` / `render.yaml`)
+- `NODE_ENV=production`
+- `DATABASE_URL` (**required in production** — Nhost PostgreSQL connection string). Server validates `DATABASE_URL` at startup and exits safely if missing or unreachable instead of falling back to ephemeral JSON files. Database initialization is non-destructive (`CREATE TABLE IF NOT EXISTS`).
+- `EXPO_PUBLIC_NHOST_AUTH_URL` (or `EXPO_PUBLIC_NHOST_SUBDOMAIN` + `EXPO_PUBLIC_NHOST_REGION`) for Nhost RS256 JWKS verification.
+
+### Mobile / Web Client (`eas.json` / `.env`)
+- `EXPO_PUBLIC_WAVIE_API_URL` (public HTTPS backend URL)
+- `EXPO_PUBLIC_NHOST_SUBDOMAIN`, `EXPO_PUBLIC_NHOST_REGION`, `EXPO_PUBLIC_NHOST_AUTH_URL`, `EXPO_PUBLIC_NHOST_GRAPHQL_URL`, `EXPO_PUBLIC_NHOST_STORAGE_URL`
+- No database credentials, admin secrets, or service-role keys are ever bundled into the mobile app.
 
 ---
 

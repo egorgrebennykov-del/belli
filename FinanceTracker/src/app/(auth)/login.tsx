@@ -41,9 +41,19 @@ export default function LoginScreen() {
     }
   };
 
-  const fillTestVip = () => {
-    setEmail('test_vip_1');
-    setPassword('test_vip_1');
+  const devDemoEmail =
+    __DEV__ && process.env.EXPO_PUBLIC_ENABLE_DEV_DEMO === 'true'
+      ? process.env.EXPO_PUBLIC_DEV_DEMO_EMAIL?.trim() || ''
+      : '';
+  const devDemoPassword =
+    __DEV__ && process.env.EXPO_PUBLIC_ENABLE_DEV_DEMO === 'true'
+      ? process.env.EXPO_PUBLIC_DEV_DEMO_PASSWORD || ''
+      : '';
+
+  const fillDevDemo = () => {
+    if (!devDemoEmail) return;
+    setEmail(devDemoEmail);
+    setPassword(devDemoPassword);
     setFieldErrors({});
     setServerError(null);
   };
@@ -104,12 +114,13 @@ export default function LoginScreen() {
             ) : null}
 
             <BelliInput
-              label="Email or username"
+              label="Email"
               placeholder="name@wavie.store"
+              keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
               autoComplete="email"
-              textContentType="username"
+              textContentType="emailAddress"
               returnKeyType="next"
               onSubmitEditing={() => passwordRef.current?.focus()}
               value={email}
@@ -138,9 +149,9 @@ export default function LoginScreen() {
 
             <BelliButton title="Sign In" onPress={handleLogin} loading={submitting} />
 
-            {__DEV__ ? (
+            {devDemoEmail ? (
               <Pressable
-                onPress={fillTestVip}
+                onPress={fillDevDemo}
                 style={{
                   alignSelf: 'center',
                   paddingVertical: spacing.xs + 2,
@@ -149,7 +160,7 @@ export default function LoginScreen() {
                   backgroundColor: colors.accentTint,
                 }}>
                 <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
-                  ★ Dev: fill test_vip_1
+                  ★ Dev Demo Credentials
                 </Text>
               </Pressable>
             ) : null}

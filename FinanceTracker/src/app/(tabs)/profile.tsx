@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BelliButton } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
-import { ALL_USER_ROLES, UserRole } from '@/services/nhost';
+import { UserRole } from '@/services/nhost';
 import { fetchCreatorWallet } from '@/services/privileged-api';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
 
@@ -33,8 +33,6 @@ export default function ProfileScreen() {
     user,
     isAuthenticated,
     isPrivileged,
-    hasRole,
-    toggleUserRole,
     biometricsEnabled,
     biometricsAvailable,
     toggleBiometrics,
@@ -327,52 +325,6 @@ export default function ProfileScreen() {
             title="✦ Open Privileged Panel (Admin / VIP)"
             onPress={() => router.push('/privileged' as Href)}
           />
-        ) : null}
-
-        {(hasRole('Admin') || hasRole('Developer')) ? (
-          <View
-            style={{
-              backgroundColor: colors.surface,
-              borderRadius: radius.lg,
-              borderWidth: 1,
-              borderColor: colors.border,
-              padding: spacing.md,
-              gap: spacing.sm,
-            }}>
-            <Text style={[typography.sectionTitle, { color: colors.text }]}>
-              Role Manager (Dev / Admin)
-            </Text>
-            <Text style={[typography.caption, { color: colors.textSecondary }]}>
-              Tap to toggle active statuses on your account:
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
-              {ALL_USER_ROLES.map((role) => {
-                const active = hasRole(role);
-                const badge = getRoleBadgeColor(role, colors);
-                return (
-                  <Pressable
-                    key={role}
-                    onPress={() => toggleUserRole(role)}
-                    style={{
-                      paddingHorizontal: spacing.md,
-                      paddingVertical: spacing.xs + 3,
-                      borderRadius: radius.pill,
-                      backgroundColor: active ? badge.bg : colors.surfaceElevated,
-                      borderWidth: 1,
-                      borderColor: active ? badge.border : colors.border,
-                    }}>
-                    <Text
-                      style={[
-                        typography.caption,
-                        { color: active ? badge.text : colors.textMuted, fontWeight: '700' },
-                      ]}>
-                      {active ? `✓ ${role}` : role}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
         ) : null}
 
         {/* Biometric Security Card (Native Face ID / Fingerprint) */}

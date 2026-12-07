@@ -82,19 +82,6 @@ function writeJson(filePath, data) {
 
 const DEFAULT_USERS = [
   {
-    id: 'test_vip_1',
-    firstName: 'Test',
-    lastName: 'VIP',
-    username: 'test_vip_1',
-    email: 'test_vip_1@wavie.store',
-    status: 'privileged',
-    roles: ['VIP', 'Developer'],
-    balance: 0,
-    totalEarned: 0,
-    designsSold: 0,
-    createdAt: '2026-11-28T10:00:00.000Z',
-  },
-  {
     id: 'usr-demo-admin',
     firstName: 'Alex',
     lastName: 'Wavie',
@@ -106,19 +93,6 @@ const DEFAULT_USERS = [
     totalEarned: 0,
     designsSold: 0,
     createdAt: '2026-11-28T11:00:00.000Z',
-  },
-  {
-    id: 'usr-demo-user',
-    firstName: 'Mia',
-    lastName: 'Street',
-    username: 'mia_street',
-    email: 'mia@wavie.store',
-    status: 'user',
-    roles: ['User'],
-    balance: 0,
-    totalEarned: 0,
-    designsSold: 0,
-    createdAt: '2026-11-29T12:00:00.000Z',
   },
 ];
 
@@ -1120,25 +1094,54 @@ export function createWavieServer({ jwksOverride = null } = {}) {
   });
 }
 
+function validateProductionEnvironment() {
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+  if (!isProd) return;
+
+  const missing = [];
+  const dbUrl = (process.env.DATABASE_URL || '').trim();
+  if (!dbUrl || !/^postgres(ql)?:\/\//i.test(dbUrl)) {
+    missing.push('DATABASE_URL (valid postgres:// or postgresql:// connection string)');
+  }
+
+  const hasNhostUrl = Boolean((process.env.EXPO_PUBLIC_NHOST_AUTH_URL || '').trim());
+  const hasNhostParts = Boolean(
+    (process.env.EXPO_PUBLIC_NHOST_SUBDOMAIN || '').trim() &&
+      (process.env.EXPO_PUBLIC_NHOST_REGION || '').trim()
+  );
+  if (!hasNhostUrl && !hasNhostParts) {
+    missing.push('EXPO_PUBLIC_NHOST_AUTH_URL (or EXPO_PUBLIC_NHOST_SUBDOMAIN + EXPO_PUBLIC_NHOST_REGION)');
+  }
+
+  if (missing.length > 0) {
+    console.error(
+      `[Wavie API] FATAL: Missing required production environment variables:\n  - ${missing.join('\n  - ')}\nRefusing to start with ephemeral JSON storage in production.`
+    );
+    process.exit(1);
+  }
+}
+
 async function startServer() {
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+  validateProductionEnvironment();
+
   if (hasDatabaseUrl()) {
     try {
       await initDb({
-        defaultUsers: DEFAULT_USERS,
+        defaultUsers: isProd ? [] : DEFAULT_USERS,
         defaultCoupons: DEFAULT_COUPONS,
         defaultPricing: DEFAULT_PRICING,
         storageRoot: STORAGE_ROOT,
       });
     } catch (err) {
-      console.error('[Wavie API] Failed to connect to PostgreSQL DATABASE_URL:', err);
-      if (process.env.RENDER || process.env.NODE_ENV === 'production') {
+      console.error('[Wavie API] FATAL: Failed to connect to PostgreSQL DATABASE_URL:', err);
+      if (isProd) {
         process.exit(1);
       }
     }
-  } else if (process.env.RENDER) {
-    console.warn(
-      '[Wavie API] WARNING: Running on Render without DATABASE_URL! Local disk is ephemeral and data will be lost on restart. Set DATABASE_URL to your Nhost PostgreSQL connection string.'
-    );
+  } else if (isProd) {
+    console.error('[Wavie API] FATAL: Production requires persistent PostgreSQL storage (DATABASE_URL).');
+    process.exit(1);
   }
 
   const server = createWavieServer();
