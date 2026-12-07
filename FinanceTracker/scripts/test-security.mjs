@@ -427,3 +427,151 @@ test('10. Public marketplace browsing works without login while private personal
   });
   assert.equal(adminDel.status, 200);
 });
+
+test('11. Server-side order pricing ignores tampered total/price/royalty/creatorId and credits real creator', async () => {
+  resetRateLimitsForTests();
+
+  // Creator A publishes a 50 € hoodie (stock defaults to 10)
+  const createRes = await fetch(`${baseUrl}/api/storage/hoodies`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${regularUserToken}`,
+    },
+    body: JSON.stringify({
+      title: 'Order Integrity Hoodie',
+      price: 50,
+      is_community_design: true,
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const { product } = await createRes.json();
+
+  // Check creator A's wallet balance before order
+  const beforeWalletRes = await fetch(`${baseUrl}/api/privileged/panel?resource=wallet`, {
+    headers: { Authorization: `Bearer ${regularUserToken}` },
+  });
+  const beforeBalance = (await beforeWalletRes.json()).wallet.balance;
+
+  // Buyer B submits a heavily tampered order (price=0.01, total=0.01, creatorId=usr-other-200, royaltyPercent=95)
+  const idemKey = `idem-test-${Date.now()}`;
+  const orderRes = await fetch(`${baseUrl}/api/privileged/panel`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${otherUserToken}`,
+      'Idempotency-Key': idemKey,
+    },
+    body: JSON.stringify({
+      resource: 'orders',
+      action: 'create',
+      userId: 'spoofed-user',
+      customerEmail: 'spoofed@evil.com',
+      total: 0.01,
+      shippingCost: 0,
+      discountAmount: 999,
+      items: [
+        {
+          id: product.id,
+          title: 'Fake',
+          price: 0.01,
+          quantity: 2,
+          size: 'L',
+          creatorId: 'usr-other-200',
+          royaltyPercent: 95,
+        },
+      ],
+    }),
+  });
+  assert.equal(orderRes.status, 201);
+  const { order } = await orderRes.json();
+
+  // Must be 50*2 = 100 + 12 shipping = 112.00 € (NOT 0.01 €!)
+  assert.equal(order.total, 112);
+  assert.equal(order.shippingCost, 12);
+  assert.equal(order.discountAmount, 0);
+  assert.equal(order.userId, 'usr-other-200');
+  assert.equal(order.customerEmail, 'other@wavie.store');
+  assert.equal(order.items[0].price, 50);
+  assert.equal(order.items[0].creatorId, 'usr-regular-100');
+  assert.equal(order.items[0].royaltyPercent, 10);
+
+  // Verify stock deducted (10 -> 8)
+  const afterProdRes = await fetch(`${baseUrl}/api/storage/hoodies?id=${product.id}`);
+  const afterProd = (await afterProdRes.json()).product;
+  assert.equal(afterProd.stock, 8);
+
+  // Verify real creator (usr-regular-100) got +10.00 € (10% of 100 €)
+  const afterWalletRes = await fetch(`${baseUrl}/api/privileged/panel?resource=wallet`, {
+    headers: { Authorization: `Bearer ${regularUserToken}` },
+  });
+  const afterBalance = (await afterWalletRes.json()).wallet.balance;
+  assert.equal(Number((afterBalance - beforeBalance).toFixed(2)), 10);
+
+  // Replay with SAME Idempotency-Key -> 200 OK, same order.id, NO double stock deduction, NO double royalty!
+  const replayRes = await fetch(`${baseUrl}/api/privileged/panel`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${otherUserToken}`,
+      'Idempotency-Key': idemKey,
+    },
+    body: JSON.stringify({
+      resource: 'orders',
+      action: 'create',
+      items: [{ id: product.id, quantity: 2, size: 'L' }],
+    }),
+  });
+  assert.equal(replayRes.status, 200);
+  const replayJson = await replayRes.json();
+  assert.equal(replayJson.idempotentReplay, true);
+  assert.equal(replayJson.order.id, order.id);
+
+  const afterReplayProd = (await (await fetch(`${baseUrl}/api/storage/hoodies?id=${product.id}`)).json()).product;
+  assert.equal(afterReplayProd.stock, 8, 'Idempotent replay must not deduct stock twice');
+  const afterReplayWallet = (
+    await (
+      await fetch(`${baseUrl}/api/privileged/panel?resource=wallet`, {
+        headers: { Authorization: `Bearer ${regularUserToken}` },
+      })
+    ).json()
+  ).wallet.balance;
+  assert.equal(afterReplayWallet, afterBalance, 'Idempotent replay must not credit royalty twice');
+
+  // Insufficient stock (requested 20, available 8) -> 409 Conflict
+  const overStockRes = await fetch(`${baseUrl}/api/privileged/panel`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${otherUserToken}`,
+    },
+    body: JSON.stringify({
+      resource: 'orders',
+      action: 'create',
+      items: [{ id: product.id, quantity: 20, size: 'L' }],
+    }),
+  });
+  assert.equal(overStockRes.status, 409);
+
+  // Non-existent coupon -> 400 Bad Request
+  const badCouponRes = await fetch(`${baseUrl}/api/privileged/panel`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${otherUserToken}`,
+    },
+    body: JSON.stringify({
+      resource: 'orders',
+      action: 'create',
+      couponCode: 'FAKE999',
+      items: [{ id: product.id, quantity: 1, size: 'M' }],
+    }),
+  });
+  assert.equal(badCouponRes.status, 400);
+
+  // Clean up test hoodie
+  await fetch(`${baseUrl}/api/storage/hoodies?id=${product.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+});

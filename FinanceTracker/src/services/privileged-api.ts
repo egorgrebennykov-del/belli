@@ -175,10 +175,15 @@ export async function submitOrderRecord(input: {
   couponCode?: string | null;
   giftName?: string | null;
   userId?: string | null;
+  idempotencyKey?: string;
 }): Promise<PanelOrder> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (input.idempotencyKey) {
+    headers['Idempotency-Key'] = input.idempotencyKey;
+  }
   const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ resource: 'orders', action: 'create', ...input }),
   });
   const data = await res.json();

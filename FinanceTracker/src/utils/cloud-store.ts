@@ -57,6 +57,8 @@ export interface CloudUser {
 
 export interface CloudOrder {
   id: string;
+  userId?: string | null;
+  idempotencyKey?: string | null;
   customerEmail: string;
   customerName: string;
   items: Array<Record<string, unknown>>;
@@ -248,7 +250,7 @@ const DEFAULT_COUPONS: PromoCoupon[] = [
 export const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key',
 };
 
 export function getCloudStore(): WavieCloudStore {

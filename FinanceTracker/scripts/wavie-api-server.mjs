@@ -9,6 +9,10 @@ import {
   checkRateLimit,
   isSafePublicImageUrl,
 } from './wavie-auth.mjs';
+import {
+  buildVerifiedOrderCalculation,
+  OrderValidationError,
+} from './wavie-orders.mjs';
 
 import {
   dbCreateCoupon,
@@ -29,6 +33,7 @@ import {
   dbListProducts,
   dbListRoyalties,
   dbListUsers,
+  dbProcessOrderTransaction,
   dbRedeemCoupon,
   dbSavePricing,
   dbToggleCoupon,
@@ -232,7 +237,7 @@ function sendJson(res, status, data) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key',
   });
   res.end(JSON.stringify(data));
 }
@@ -360,7 +365,7 @@ export function createWavieServer({ jwksOverride = null } = {}) {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key',
     });
     res.end();
     return;
@@ -870,129 +875,183 @@ export function createWavieServer({ jwksOverride = null } = {}) {
             writeJson(ORDERS_FILE, nextOrders);
             return sendJson(res, 200, { orders: nextOrders });
           }
-          const newOrder = {
-            id: `ORD-${Date.now().toString().slice(-6)}`,
-            userId: auth.userId,
-            customerEmail: auth.email || body.customerEmail || 'guest@wavie.store',
-            customerName: body.customerName || 'Wavie Customer',
-            items: body.items ?? [],
-            total: Number(body.total) || 0,
-            shippingCost: Number(body.shippingCost) || 0,
-            discountAmount: Number(body.discountAmount) || 0,
-            couponId: body.couponId || null,
-            couponCode: body.couponCode || null,
-            giftName: body.giftName || null,
-            status: 'Pending',
-            paymentStatus: 'Unpaid',
-            createdAt: new Date().toISOString(),
-          };
 
-          let nextOrders;
-          if (pgOn) {
-            nextOrders = await dbCreateOrder(newOrder);
-            if (body.couponId || body.couponCode) {
-              await dbRedeemCoupon(body.couponId, body.couponCode, body.userId);
+          const rawIdemKey =
+            req.headers['idempotency-key'] ||
+            req.headers['Idempotency-Key'] ||
+            body.idempotencyKey ||
+            null;
+          const idempotencyKey = rawIdemKey ? String(rawIdemKey).trim().slice(0, 128) : null;
+
+          try {
+            if (pgOn) {
+              const txRes = await dbProcessOrderTransaction({
+                rawItems: body.items,
+                couponId: body.couponId || null,
+                couponCode: body.couponCode || null,
+                customerName: body.customerName,
+                auth,
+                idempotencyKey,
+              });
+              return sendJson(res, txRes.idempotentReplay ? 200 : 201, {
+                order: txRes.order,
+                orders: auth.isAdmin ? txRes.orders : undefined,
+                idempotentReplay: txRes.idempotentReplay,
+              });
             }
-          } else {
+
+            // Local-file dev mode: enforce identical server-side pricing, stock, coupon, royalty & idempotency rules!
             const orders = readJson(ORDERS_FILE, []);
-            nextOrders = [newOrder, ...orders];
-            writeJson(ORDERS_FILE, nextOrders);
-            if (body.couponId || body.couponCode) {
-              redeemCouponInStorage(body.couponId, body.couponCode, body.userId);
+            if (idempotencyKey) {
+              const existing = orders.find((o) => o.idempotencyKey === idempotencyKey);
+              if (existing) {
+                if (existing.userId && existing.userId !== auth.userId && !auth.isAdmin) {
+                  return sendJson(res, 403, { error: 'Idempotency key belongs to another user.' });
+                }
+                return sendJson(res, 200, {
+                  order: existing,
+                  orders: auth.isAdmin ? orders : undefined,
+                  idempotentReplay: true,
+                });
+              }
             }
-          }
 
-          // Credit creator royalties (fixed 10%)
-          const orderItems = Array.isArray(body.items) ? body.items : [];
-          const royalties = pgOn ? null : readJson(ROYALTIES_FILE, []);
-          const users = pgOn ? null : readJson(USERS_FILE, DEFAULT_USERS);
-          let usersChanged = false;
-          let royaltiesChanged = false;
-
-          for (const item of orderItems) {
-            const creatorId = item.creatorId ? String(item.creatorId) : null;
-            const royaltyPercent = Number(item.royaltyPercent) > 0 ? 10 : 0;
-            if (!creatorId || royaltyPercent <= 0) continue;
-            const qty = Math.max(1, Number(item.quantity) || 1);
-            const saleAmount = Number((Number(item.price) * qty).toFixed(2));
-            const earnedAmount = Number(((saleAmount * royaltyPercent) / 100).toFixed(2));
-            if (earnedAmount <= 0) continue;
-
-            const royaltyEntry = {
-              id: `roy-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-              orderId: newOrder.id,
-              hoodieId: String(item.id || ''),
-              hoodieTitle: String(item.title || 'Custom Hoodie'),
-              buyerName: newOrder.customerName,
-              creatorId,
-              creatorUsername: String(item.creatorUsername || 'creator'),
-              creatorEmail: String(item.creatorEmail || ''),
-              quantity: qty,
-              saleAmount,
-              royaltyPercent,
-              earnedAmount,
-              createdAt: new Date().toISOString(),
+            ensureDir(STORAGE_ROOT);
+            const productCache = new Map();
+            const resolveLocalProduct = (pid) => {
+              if (productCache.has(pid)) return productCache.get(pid);
+              const metaPath = path.join(STORAGE_ROOT, path.basename(pid), 'metadata.json');
+              if (!fs.existsSync(metaPath)) return null;
+              const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+              productCache.set(pid, meta);
+              return meta;
             };
 
-            if (pgOn) {
-              await dbCreateRoyalty(royaltyEntry);
-              await dbCreditCreatorBalance({
-                creatorId,
-                creatorName: String(item.creatorName || item.creatorUsername || 'Creator'),
-                creatorUsername: String(item.creatorUsername || 'creator'),
-                creatorEmail: String(item.creatorEmail || ''),
-                qty,
-                earnedAmount,
-              });
-              if (item.id && String(item.id).startsWith('custom-')) {
-                await dbIncrementProductSales(String(item.id), qty);
+            const hasCouponRequest = Boolean(
+              body.couponId || (body.couponCode && String(body.couponCode).trim())
+            );
+            const coupons = readJson(COUPONS_FILE, DEFAULT_COUPONS);
+            const cleanCode = body.couponCode ? String(body.couponCode).trim().toUpperCase() : null;
+            const matchedCoupon = hasCouponRequest
+              ? coupons.find(
+                  (c) =>
+                    (body.couponId && c.id === body.couponId) ||
+                    (cleanCode && String(c.code).toUpperCase() === cleanCode)
+                ) || null
+              : null;
+
+            const calc = buildVerifiedOrderCalculation({
+              rawItems: body.items,
+              resolveProduct: resolveLocalProduct,
+              coupon: matchedCoupon,
+              hasCouponRequest,
+              auth,
+              customerName: body.customerName,
+            });
+
+            // Deduct stock & increment sales_count in metadata.json
+            for (const item of calc.items) {
+              const metaPath = path.join(STORAGE_ROOT, path.basename(item.id), 'metadata.json');
+              if (fs.existsSync(metaPath)) {
+                const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+                meta.stock = Math.max(0, (Number(meta.stock) || 0) - item.quantity);
+                meta.sales_count = (Number(meta.sales_count) || 0) + item.quantity;
+                fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
               }
-            } else {
-              royalties.unshift(royaltyEntry);
+            }
+
+            if (matchedCoupon && calc.couponId) {
+              redeemCouponInStorage(matchedCoupon.id, matchedCoupon.code, auth.userId);
+            }
+
+            const newOrder = {
+              id: `ORD-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
+              userId: auth.userId,
+              idempotencyKey,
+              customerEmail: calc.customerEmail,
+              customerName: calc.customerName,
+              items: calc.items,
+              total: calc.total,
+              shippingCost: calc.shippingCost,
+              discountAmount: calc.discountAmount,
+              couponId: calc.couponId,
+              couponCode: calc.couponCode,
+              giftName: calc.giftName,
+              status: 'Pending',
+              paymentStatus: 'Unpaid',
+              createdAt: new Date().toISOString(),
+            };
+            const nextOrders = [newOrder, ...orders];
+            writeJson(ORDERS_FILE, nextOrders);
+
+            // Credit verified creator royalties (idempotent per orderId + hoodieId)
+            const royalties = readJson(ROYALTIES_FILE, []);
+            const users = readJson(USERS_FILE, DEFAULT_USERS);
+            let usersChanged = false;
+            let royaltiesChanged = false;
+
+            for (const r of calc.royaltyEntries) {
+              const alreadyCredited = royalties.some(
+                (existing) => existing.orderId === newOrder.id && existing.hoodieId === r.hoodieId
+              );
+              if (alreadyCredited) continue;
+
+              royalties.unshift({
+                id: `roy-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+                orderId: newOrder.id,
+                hoodieId: r.hoodieId,
+                hoodieTitle: r.hoodieTitle,
+                buyerName: newOrder.customerName,
+                creatorId: r.creatorId,
+                creatorUsername: r.creatorUsername,
+                creatorEmail: r.creatorEmail,
+                quantity: r.quantity,
+                saleAmount: r.saleAmount,
+                royaltyPercent: r.royaltyPercent,
+                earnedAmount: r.earnedAmount,
+                createdAt: newOrder.createdAt,
+              });
               royaltiesChanged = true;
-              const idx = users.findIndex((u) => u.id === creatorId);
+
+              const idx = users.findIndex((u) => u.id === r.creatorId);
               if (idx >= 0) {
                 users[idx] = {
                   ...users[idx],
-                  balance: Number(((Number(users[idx].balance) || 0) + earnedAmount).toFixed(2)),
-                  totalEarned: Number(((Number(users[idx].totalEarned) || 0) + earnedAmount).toFixed(2)),
-                  designsSold: (Number(users[idx].designsSold) || 0) + qty,
+                  balance: Number(((Number(users[idx].balance) || 0) + r.earnedAmount).toFixed(2)),
+                  totalEarned: Number(((Number(users[idx].totalEarned) || 0) + r.earnedAmount).toFixed(2)),
+                  designsSold: (Number(users[idx].designsSold) || 0) + r.quantity,
                 };
               } else {
                 users.unshift({
-                  id: creatorId,
-                  firstName: String(item.creatorName || item.creatorUsername || 'Creator'),
+                  id: r.creatorId,
+                  firstName: r.creatorUsername || 'Creator',
                   lastName: '',
-                  username: String(item.creatorUsername || 'creator'),
-                  email: String(item.creatorEmail || `${creatorId}@wavie.store`),
+                  username: r.creatorUsername || 'creator',
+                  email: `${r.creatorId}@wavie.store`,
                   status: 'user',
                   roles: ['User'],
-                  balance: earnedAmount,
-                  totalEarned: earnedAmount,
-                  designsSold: qty,
-                  createdAt: new Date().toISOString(),
+                  balance: r.earnedAmount,
+                  totalEarned: r.earnedAmount,
+                  designsSold: r.quantity,
+                  createdAt: newOrder.createdAt,
                 });
               }
               usersChanged = true;
-
-              if (item.id && String(item.id).startsWith('custom-')) {
-                const metaPath = path.join(STORAGE_ROOT, path.basename(String(item.id)), 'metadata.json');
-                if (fs.existsSync(metaPath)) {
-                  try {
-                    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-                    meta.sales_count = (Number(meta.sales_count) || 0) + qty;
-                    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
-                  } catch {
-                    // skip
-                  }
-                }
-              }
             }
-          }
-          if (!pgOn && royaltiesChanged) writeJson(ROYALTIES_FILE, royalties);
-          if (!pgOn && usersChanged) writeJson(USERS_FILE, users);
+            if (royaltiesChanged) writeJson(ROYALTIES_FILE, royalties);
+            if (usersChanged) writeJson(USERS_FILE, users);
 
-          return sendJson(res, 201, { order: newOrder, orders: nextOrders });
+            return sendJson(res, 201, {
+              order: newOrder,
+              orders: auth.isAdmin ? nextOrders : undefined,
+              idempotentReplay: false,
+            });
+          } catch (orderErr) {
+            if (orderErr instanceof OrderValidationError) {
+              return sendJson(res, orderErr.status, { error: orderErr.message });
+            }
+            throw orderErr;
+          }
         }
 
         if (resource === 'coupons') {

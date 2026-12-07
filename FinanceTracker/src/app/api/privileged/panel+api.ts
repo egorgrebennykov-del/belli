@@ -1,6 +1,6 @@
 import { authenticateCloudRequest } from '@/utils/cloud-auth';
 import { CORS_HEADERS, getCloudStore } from '@/utils/cloud-store';
-import { CouponAction, normalizeCoupon } from '@/utils/coupons';
+import { CouponAction, normalizeCoupon, validateCouponForCart } from '@/utils/coupons';
 import { PricingInput } from '@/utils/pricing';
 
 export function OPTIONS() {
@@ -145,33 +145,138 @@ export async function POST(request: Request) {
         );
         return Response.json({ orders: store.orders }, { headers: CORS_HEADERS });
       }
-      const newOrder = {
-        id: `ORD-${Date.now().toString().slice(-6)}`,
-        customerEmail: String(body.customerEmail || 'guest@wavie.store'),
-        customerName: String(body.customerName || 'Guest Customer'),
-        items: Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [],
-        total: Number(body.total) || 0,
-        shippingCost: Number(body.shippingCost) || 0,
-        discountAmount: Number(body.discountAmount) || 0,
-        couponCode: body.couponCode ? String(body.couponCode) : null,
-        giftName: body.giftName ? String(body.giftName) : null,
-        status: 'Pending',
-        paymentStatus: 'Unpaid',
-        createdAt: new Date().toISOString(),
-      };
-      store.orders.unshift(newOrder);
 
-      // Redeem coupon if present
-      if (body.couponId || body.couponCode) {
-        const code = body.couponCode ? String(body.couponCode).trim().toUpperCase() : null;
+      const rawIdemKey =
+        request.headers.get('idempotency-key') ||
+        request.headers.get('Idempotency-Key') ||
+        (typeof body.idempotencyKey === 'string' ? body.idempotencyKey : null);
+      const idempotencyKey = rawIdemKey ? rawIdemKey.trim().slice(0, 128) : null;
+      if (idempotencyKey) {
+        const existing = store.orders.find((o) => o.idempotencyKey === idempotencyKey);
+        if (existing) {
+          if (existing.userId && existing.userId !== authRes.auth.userId && !authRes.auth.isAdmin) {
+            return Response.json(
+              { error: 'Idempotency key belongs to another user.' },
+              { status: 403, headers: CORS_HEADERS }
+            );
+          }
+          return Response.json(
+            { order: existing, idempotentReplay: true },
+            { status: 200, headers: CORS_HEADERS }
+          );
+        }
+      }
+
+      const rawItems = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
+      if (rawItems.length === 0) {
+        return Response.json(
+          { error: 'Order must contain at least one item.' },
+          { status: 400, headers: CORS_HEADERS }
+        );
+      }
+
+      const verifiedItems: Array<Record<string, unknown>> = [];
+      let itemsSubtotal = 0;
+      for (const raw of rawItems) {
+        const pid = String(raw.id || '').trim();
+        const qty = Number(raw.quantity);
+        if (!pid || !Number.isInteger(qty) || qty < 1 || qty > 50) {
+          return Response.json({ error: `Invalid item or quantity for "${pid}".` }, { status: 400, headers: CORS_HEADERS });
+        }
+        const product = store.products.find((p) => p.id === pid);
+        if (!product) {
+          return Response.json({ error: `Product "${pid}" does not exist.` }, { status: 400, headers: CORS_HEADERS });
+        }
+        if (product.stock < qty) {
+          return Response.json(
+            { error: `Insufficient stock for "${product.title}" (available ${product.stock}).` },
+            { status: 409, headers: CORS_HEADERS }
+          );
+        }
+        const trustedPrice = Number(Number(product.price).toFixed(2));
+        itemsSubtotal = Number((itemsSubtotal + trustedPrice * qty).toFixed(2));
+        verifiedItems.push({
+          id: product.id,
+          title: product.title,
+          image: product.image,
+          size: String(raw.size || 'M').trim().toUpperCase().slice(0, 6),
+          quantity: qty,
+          price: trustedPrice,
+          creatorId: product.creator_id ?? null,
+          creatorUsername: product.creator_username ?? null,
+          creatorName: product.creator_name ?? null,
+          royaltyPercent: product.is_community_design !== false && product.creator_id ? 10 : 0,
+        });
+      }
+
+      const baseShipping = itemsSubtotal <= 0 || itemsSubtotal >= 200 ? 0 : 12;
+      let effectiveShipping = baseShipping;
+      let discountAmount = 0;
+      let appliedCouponCode: string | null = null;
+      let appliedCouponId: string | null = null;
+      let giftName: string | null = null;
+
+      const hasCouponReq = Boolean(body.couponId || (body.couponCode && String(body.couponCode).trim()));
+      if (hasCouponReq) {
+        const cleanCode = body.couponCode ? String(body.couponCode).trim().toUpperCase() : null;
+        const found = store.coupons.find(
+          (c) => (body.couponId && c.id === body.couponId) || (cleanCode && c.code.toUpperCase() === cleanCode)
+        );
+        const check = validateCouponForCart({
+          coupon: found,
+          itemsSubtotal,
+          shippingCost: baseShipping,
+          userId: authRes.auth.userId,
+        });
+        if (!check.valid || !found) {
+          return Response.json(
+            { error: check.error || 'Invalid promo code.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+        appliedCouponId = found.id;
+        appliedCouponCode = found.code;
+        if (check.isFreeShipping) {
+          effectiveShipping = 0;
+          discountAmount = baseShipping;
+        } else {
+          discountAmount = Number(check.deduction.toFixed(2));
+        }
+        giftName = check.giftName ?? null;
+      } else if (authRes.auth.roles.some((r) => r.toLowerCase() === 'vip')) {
+        discountAmount = Number(((itemsSubtotal * 15) / 100).toFixed(2));
+        appliedCouponCode = 'VIP15';
+      }
+
+      const serverTotal = Math.max(
+        0,
+        Number(
+          (
+            itemsSubtotal +
+            effectiveShipping -
+            (effectiveShipping === 0 && baseShipping > 0 && discountAmount === baseShipping ? 0 : discountAmount)
+          ).toFixed(2)
+        )
+      );
+
+      // Deduct stock & increment sales_count
+      for (const item of verifiedItems) {
+        const pIdx = store.products.findIndex((p) => p.id === String(item.id));
+        if (pIdx >= 0) {
+          store.products[pIdx] = {
+            ...store.products[pIdx],
+            stock: Math.max(0, store.products[pIdx].stock - Number(item.quantity)),
+            sales_count: (store.products[pIdx].sales_count || 0) + Number(item.quantity),
+          };
+        }
+      }
+
+      // Redeem coupon
+      if (appliedCouponId) {
         store.coupons = store.coupons.map((c) => {
-          if (!((body.couponId && c.id === body.couponId) || (code && c.code.toUpperCase() === code))) {
-            return c;
-          }
+          if (c.id !== appliedCouponId) return c;
           const usedByUsers = Array.isArray(c.action.usedByUsers) ? [...c.action.usedByUsers] : [];
-          if (body.userId && !usedByUsers.includes(String(body.userId))) {
-            usedByUsers.push(String(body.userId));
-          }
+          if (!usedByUsers.includes(authRes.auth.userId)) usedByUsers.push(authRes.auth.userId);
           return {
             ...c,
             action: { ...c.action, usedCount: (Number(c.action.usedCount) || 0) + 1, usedByUsers },
@@ -179,30 +284,48 @@ export async function POST(request: Request) {
         });
       }
 
-      // Credit fixed 10% creator royalties
-      for (const item of newOrder.items) {
+      const newOrder = {
+        id: `ORD-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
+        userId: authRes.auth.userId,
+        idempotencyKey,
+        customerEmail: authRes.auth.email || `${authRes.auth.userId}@wavie.store`,
+        customerName: String(body.customerName || authRes.auth.email?.split('@')[0] || 'Wavie Customer'),
+        items: verifiedItems,
+        total: serverTotal,
+        shippingCost: effectiveShipping,
+        discountAmount,
+        couponCode: appliedCouponCode,
+        giftName,
+        status: 'Pending',
+        paymentStatus: 'Unpaid',
+        createdAt: new Date().toISOString(),
+      };
+      store.orders.unshift(newOrder);
+
+      // Credit verified creator royalties from trusted product metadata
+      for (const item of verifiedItems) {
         const creatorId = item.creatorId ? String(item.creatorId) : null;
-        const royaltyPercent = Number(item.royaltyPercent) > 0 ? 10 : 0;
+        const royaltyPercent = Number(item.royaltyPercent) || 0;
         if (!creatorId || royaltyPercent <= 0) continue;
-        const qty = Math.max(1, Number(item.quantity) || 1);
+        const qty = Number(item.quantity);
         const saleAmount = Number((Number(item.price) * qty).toFixed(2));
         const earnedAmount = Number(((saleAmount * royaltyPercent) / 100).toFixed(2));
         if (earnedAmount <= 0) continue;
 
         store.royalties.unshift({
-          id: `roy-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          id: `roy-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
           orderId: newOrder.id,
-          hoodieId: String(item.id || ''),
-          hoodieTitle: String(item.title || 'Custom Hoodie'),
+          hoodieId: String(item.id),
+          hoodieTitle: String(item.title),
           buyerName: newOrder.customerName,
           creatorId,
           creatorUsername: String(item.creatorUsername || 'creator'),
-          creatorEmail: String(item.creatorEmail || ''),
+          creatorEmail: '',
           quantity: qty,
           saleAmount,
           royaltyPercent,
           earnedAmount,
-          createdAt: new Date().toISOString(),
+          createdAt: newOrder.createdAt,
         });
 
         const uIdx = store.users.findIndex((u) => u.id === creatorId);
@@ -214,17 +337,12 @@ export async function POST(request: Request) {
             designsSold: store.users[uIdx].designsSold + qty,
           };
         }
-
-        const pIdx = store.products.findIndex((p) => p.id === String(item.id || ''));
-        if (pIdx >= 0) {
-          store.products[pIdx] = {
-            ...store.products[pIdx],
-            sales_count: (store.products[pIdx].sales_count || 0) + qty,
-          };
-        }
       }
 
-      return Response.json({ order: newOrder, orders: store.orders }, { status: 201, headers: CORS_HEADERS });
+      return Response.json(
+        { order: newOrder, orders: authRes.auth.isAdmin ? store.orders : undefined, idempotentReplay: false },
+        { status: 201, headers: CORS_HEADERS }
+      );
     }
 
     if (resource === 'coupons') {

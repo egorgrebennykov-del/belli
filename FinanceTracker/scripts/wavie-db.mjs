@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 
+import { buildVerifiedOrderCalculation, OrderValidationError } from './wavie-orders.mjs';
+
 const { Pool } = pg;
 
 let pool = null;
@@ -260,6 +262,12 @@ export async function initDb({ defaultUsers, defaultCoupons, defaultPricing, sto
     CREATE INDEX IF NOT EXISTS idx_products_community_created ON public.products (is_community_design, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_orders_user_id ON public.orders (user_id);
     CREATE INDEX IF NOT EXISTS idx_royalties_creator_id ON public.royalties (creator_id);
+
+    ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS idempotency_key text NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency_key
+      ON public.orders (idempotency_key) WHERE idempotency_key IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_royalties_order_hoodie
+      ON public.royalties (order_id, hoodie_id);
 
     DO $$
     BEGIN
@@ -642,6 +650,212 @@ export async function dbCreateOrder(o) {
 export async function dbUpdateOrderStatus(id, status) {
   await pool.query('UPDATE public.orders SET status = $2 WHERE id = $1', [id, status]);
   return dbListOrders();
+}
+
+/**
+ * Atomic PostgreSQL transaction for order creation:
+ * idempotency check -> product row locks & stock verification -> coupon lock & validation ->
+ * server-side totals -> stock deduction -> coupon redemption -> order insert -> creator royalties.
+ */
+export async function dbProcessOrderTransaction({
+  rawItems,
+  couponId,
+  couponCode,
+  customerName,
+  auth,
+  idempotencyKey,
+}) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    if (idempotencyKey) {
+      const existingRes = await client.query(
+        'SELECT * FROM public.orders WHERE idempotency_key = $1 LIMIT 1',
+        [idempotencyKey]
+      );
+      if (existingRes.rows[0]) {
+        const existingOrder = rowToOrder(existingRes.rows[0]);
+        if (existingRes.rows[0].user_id && existingRes.rows[0].user_id !== auth.userId && !auth.isAdmin) {
+          throw new OrderValidationError(403, 'Idempotency key belongs to another user.');
+        }
+        await client.query('COMMIT');
+        const orders = await dbListOrders();
+        return { order: existingOrder, orders, idempotentReplay: true };
+      }
+    }
+
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      throw new OrderValidationError(400, 'Order must contain at least one item.');
+    }
+
+    // Lock all referenced product rows in deterministic order to avoid deadlocks
+    const uniqueProductIds = Array.from(
+      new Set(rawItems.map((i) => String(i?.id || '').trim()).filter(Boolean))
+    ).sort();
+
+    const productMap = new Map();
+    for (const pid of uniqueProductIds) {
+      const pRes = await client.query('SELECT * FROM public.products WHERE id = $1 FOR UPDATE', [pid]);
+      if (pRes.rows[0]) {
+        productMap.set(pid, rowToProduct(pRes.rows[0]));
+      }
+    }
+
+    // Lock coupon row if requested
+    const hasCouponRequest = Boolean(couponId || (couponCode && String(couponCode).trim()));
+    let lockedCoupon = null;
+    if (hasCouponRequest) {
+      const cleanCode = couponCode ? String(couponCode).trim().toUpperCase() : null;
+      const cRes = await client.query(
+        `SELECT * FROM public.coupons
+         WHERE ($1::text IS NOT NULL AND id = $1) OR ($2::text IS NOT NULL AND UPPER(code) = $2)
+         LIMIT 1 FOR UPDATE`,
+        [couponId || null, cleanCode]
+      );
+      if (cRes.rows[0]) {
+        lockedCoupon = rowToCoupon(cRes.rows[0]);
+      }
+    }
+
+    const calc = buildVerifiedOrderCalculation({
+      rawItems,
+      resolveProduct: (pid) => productMap.get(pid) || null,
+      coupon: lockedCoupon,
+      hasCouponRequest,
+      auth,
+      customerName,
+    });
+
+    // Deduct stock & increment sales_count atomically
+    for (const item of calc.items) {
+      await client.query(
+        'UPDATE public.products SET stock = stock - $2, sales_count = sales_count + $2 WHERE id = $1',
+        [item.id, item.quantity]
+      );
+    }
+
+    // Redeem coupon atomically
+    if (lockedCoupon && calc.couponId) {
+      const act = lockedCoupon.action || {};
+      const usedByUsers = Array.isArray(act.usedByUsers) ? [...act.usedByUsers] : [];
+      if (auth.userId && !usedByUsers.includes(auth.userId)) {
+        usedByUsers.push(auth.userId);
+      }
+      const nextAct = {
+        ...act,
+        usedCount: (Number(act.usedCount) || 0) + 1,
+        usedByUsers,
+      };
+      await client.query('UPDATE public.coupons SET action = $2::jsonb WHERE id = $1', [
+        lockedCoupon.id,
+        JSON.stringify(nextAct),
+      ]);
+    }
+
+    const orderId = `ORD-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`;
+    const nowIso = new Date().toISOString();
+
+    await client.query(
+      `INSERT INTO public.orders
+        (id, user_id, customer_email, customer_name, items, total, shipping_cost, discount_amount,
+         coupon_id, coupon_code, gift_name, status, payment_status, idempotency_key, created_at)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,'Pending','Unpaid',$12,$13)`,
+      [
+        orderId,
+        auth.userId,
+        calc.customerEmail,
+        calc.customerName,
+        JSON.stringify(calc.items),
+        calc.total,
+        calc.shippingCost,
+        calc.discountAmount,
+        calc.couponId,
+        calc.couponCode,
+        calc.giftName,
+        idempotencyKey || null,
+        nowIso,
+      ]
+    );
+
+    // Credit verified creator royalties atomically (with UNIQUE(order_id, hoodie_id) guard)
+    for (const r of calc.royaltyEntries) {
+      const royId = `roy-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const ins = await client.query(
+        `INSERT INTO public.royalties
+          (id, order_id, hoodie_id, hoodie_title, buyer_name, creator_id, creator_username,
+           creator_email, quantity, sale_amount, royalty_percent, earned_amount, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         ON CONFLICT (order_id, hoodie_id) DO NOTHING
+         RETURNING id`,
+        [
+          royId,
+          orderId,
+          r.hoodieId,
+          r.hoodieTitle,
+          calc.customerName,
+          r.creatorId,
+          r.creatorUsername,
+          r.creatorEmail,
+          r.quantity,
+          r.saleAmount,
+          r.royaltyPercent,
+          r.earnedAmount,
+          nowIso,
+        ]
+      );
+      if (ins.rowCount > 0) {
+        const uCheck = await client.query('SELECT id FROM public.app_users WHERE id = $1 LIMIT 1', [
+          r.creatorId,
+        ]);
+        if (uCheck.rows.length > 0) {
+          await client.query(
+            `UPDATE public.app_users
+             SET balance = balance + $2, total_earned = total_earned + $2, designs_sold = designs_sold + $3
+             WHERE id = $1`,
+            [r.creatorId, r.earnedAmount, r.quantity]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO public.app_users
+              (id, first_name, last_name, username, email, status, roles, balance, total_earned, designs_sold, created_at)
+             VALUES ($1,$2,'',$3,$4,'user','["User"]'::jsonb,$5,$5,$6,now())`,
+            [
+              r.creatorId,
+              r.creatorUsername || 'Creator',
+              r.creatorUsername || 'creator',
+              `${r.creatorId}@wavie.store`,
+              r.earnedAmount,
+              r.quantity,
+            ]
+          );
+        }
+      }
+    }
+
+    await client.query('COMMIT');
+    const createdOrder = {
+      id: orderId,
+      customerEmail: calc.customerEmail,
+      customerName: calc.customerName,
+      items: calc.items,
+      total: calc.total,
+      shippingCost: calc.shippingCost,
+      discountAmount: calc.discountAmount,
+      couponCode: calc.couponCode,
+      giftName: calc.giftName,
+      status: 'Pending',
+      paymentStatus: 'Unpaid',
+      createdAt: nowIso,
+    };
+    const orders = await dbListOrders();
+    return { order: createdOrder, orders, idempotentReplay: false };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 // --- ROYALTIES ---

@@ -114,6 +114,12 @@ CREATE INDEX IF NOT EXISTS idx_products_community_created ON public.products (is
 CREATE INDEX IF NOT EXISTS idx_orders_user_id ON public.orders (user_id);
 CREATE INDEX IF NOT EXISTS idx_royalties_creator_id ON public.royalties (creator_id);
 
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS idempotency_key text NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency_key
+  ON public.orders (idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_royalties_order_hoodie
+  ON public.royalties (order_id, hoodie_id);
+
 DO $$
 BEGIN
   IF NOT EXISTS (

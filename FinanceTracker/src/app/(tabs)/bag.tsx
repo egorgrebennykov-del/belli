@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -40,6 +40,12 @@ export default function BagScreen() {
   const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
+  const checkoutIdempotencyKeyRef = useRef<string>(`idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+
+  // Refresh checkout idempotency key whenever bag contents or coupon selection change
+  useEffect(() => {
+    checkoutIdempotencyKeyRef.current = `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }, [bag, appliedCoupon?.id]);
 
   const isVip = hasRole('VIP');
   const baseShipping =
@@ -131,9 +137,10 @@ export default function BagScreen() {
         shippingCost: effectiveShipping,
         discountAmount: totalDiscount,
         couponId: validCoupon?.id ?? null,
-        couponCode: validCoupon?.code ?? (vipFallbackDeduction > 0 ? 'VIP15' : null),
+        couponCode: validCoupon?.code ?? null,
         giftName: couponEval?.valid ? couponEval.giftName ?? null : null,
         userId: user?.id ?? null,
+        idempotencyKey: checkoutIdempotencyKeyRef.current,
         items: bag.map((b) => ({
           id: b.product.id,
           title: b.product.title,
@@ -154,10 +161,9 @@ export default function BagScreen() {
       queryClient.invalidateQueries({ queryKey: ['creator-wallet'] });
       queryClient.invalidateQueries({ queryKey: ['nhost-products'] });
 
-      const giftNote =
-        couponEval?.valid && couponEval.giftName ? ` + Bonus: ${couponEval.giftName}` : '';
+      const giftNote = createdOrder.giftName ? ` + Bonus: ${createdOrder.giftName}` : '';
       setLastOrderSummary(
-        `Order #${createdOrder.id} submitted (${finalTotal.toFixed(2)} €${giftNote}). Order status: Pending · Payment: Unpaid.`
+        `Order #${createdOrder.id} submitted (${Number(createdOrder.total).toFixed(2)} €${giftNote}). Order status: ${createdOrder.status} · Payment: Unpaid.`
       );
       clearBag();
       setAppliedCoupon(null);
