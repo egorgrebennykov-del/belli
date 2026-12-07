@@ -184,9 +184,9 @@ export default function BagScreen() {
   };
 
   const handleCheckout = () => {
-    const summaryText = `Place hoodie order for $${finalTotal.toFixed(2)}${
-      totalDiscount > 0 ? ` (saving $${totalDiscount.toFixed(2)})` : ''
-    }${couponEval?.valid && couponEval.giftName ? ` + 🎁 ${couponEval.giftName}` : ''}?`;
+    const summaryText = `Submit hoodie order for ${finalTotal.toFixed(2)} €${
+      totalDiscount > 0 ? ` (saving ${totalDiscount.toFixed(2)} €)` : ''
+    }${couponEval?.valid && couponEval.giftName ? ` + Bonus: ${couponEval.giftName}` : ''}?`;
 
     if (process.env.EXPO_OS === 'web') {
       if (typeof window !== 'undefined' && !window.confirm(summaryText)) {
@@ -270,12 +270,12 @@ export default function BagScreen() {
                     <Image
                       source={{ uri: entry.product.image }}
                       style={{
-                        width: 78,
-                        height: 92,
+                        width: 82,
+                        height: 82,
                         borderRadius: radius.md,
-                        backgroundColor: colors.surfaceElevated,
+                        backgroundColor: '#F4F4F6',
                       }}
-                      contentFit="cover"
+                      contentFit="contain"
                     />
                   </Pressable>
                 </Link>
@@ -462,27 +462,27 @@ export default function BagScreen() {
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Text style={[typography.caption, { color: colors.textSecondary }]}>Subtotal</Text>
               <Text style={[typography.caption, { color: colors.text }]}>
-                ${bagSubtotal.toFixed(2)}
+                {bagSubtotal.toFixed(2)} €
               </Text>
             </View>
 
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                Shipping {bagSubtotal >= FREE_SHIPPING_THRESHOLD ? '(Free over $200)' : ''}
+                Shipping {bagSubtotal >= FREE_SHIPPING_THRESHOLD ? '(Free over 200 €)' : ''}
               </Text>
               <Text
                 style={[
                   typography.caption,
                   { color: effectiveShipping === 0 ? colors.success : colors.text, fontWeight: '700' },
                 ]}>
-                {effectiveShipping === 0 ? 'FREE' : `$${effectiveShipping.toFixed(2)}`}
+                {effectiveShipping === 0 ? 'FREE' : `${effectiveShipping.toFixed(2)} €`}
               </Text>
             </View>
 
             {couponEval?.valid && couponEval.giftName ? (
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
-                  🎁 Bonus Gift ({appliedCoupon?.code})
+                  Bonus Gift ({appliedCoupon?.code})
                 </Text>
                 <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
                   {couponEval.giftName}
@@ -496,7 +496,7 @@ export default function BagScreen() {
                   ★ {couponEval?.valid && appliedCoupon ? `Coupon ${appliedCoupon.code}` : 'VIP 15% Perk'}
                 </Text>
                 <Text style={[typography.caption, { color: colors.gold, fontWeight: '700' }]}>
-                  −${totalDiscount.toFixed(2)}
+                  −{totalDiscount.toFixed(2)} €
                 </Text>
               </View>
             ) : null}
@@ -513,7 +513,7 @@ export default function BagScreen() {
                 Total
               </Text>
               <Text style={[typography.sectionTitle, { color: colors.text }]}>
-                ${finalTotal.toFixed(2)}
+                {finalTotal.toFixed(2)} €
               </Text>
             </View>
 
