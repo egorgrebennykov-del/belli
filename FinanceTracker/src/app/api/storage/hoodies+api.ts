@@ -106,8 +106,13 @@ export async function POST(request: Request) {
       selected_size: isCommunity ? 'ALL' : String(body.selected_size || 'M'),
       available_sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
       objects_json: Array.isArray(body.objects_json) ? body.objects_json : [],
-      creator_id: typeof body.creator_id === 'string' ? body.creator_id : null,
-      creator_username: typeof body.creator_username === 'string' ? body.creator_username : 'community',
+      creator_id: authRes.auth.userId,
+      creator_username:
+        typeof body.creator_username === 'string'
+          ? body.creator_username
+          : authRes.auth.email
+            ? authRes.auth.email.split('@')[0]
+            : 'community',
       creator_name: typeof body.creator_name === 'string' ? body.creator_name : 'Wavie Creator',
       royalty_percent: isCommunity ? 10 : 0,
       is_community_design: isCommunity,
@@ -150,9 +155,20 @@ export async function PATCH(request: Request) {
       return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
     }
     const existing = store.products[idx];
-    if (!authRes.auth.isAdmin && existing.creator_id && existing.creator_id !== authRes.auth.userId) {
+    if (!authRes.auth.isAdmin && (!existing.creator_id || existing.creator_id !== authRes.auth.userId)) {
       return Response.json(
         { error: 'Forbidden: you can only edit your own hoodies.' },
+        { status: 403, headers: CORS_HEADERS }
+      );
+    }
+    if (
+      !authRes.auth.isAdmin &&
+      ((body.creator_id !== undefined && String(body.creator_id) !== String(existing.creator_id ?? '')) ||
+        (body.royalty_percent !== undefined &&
+          Number(body.royalty_percent) !== Number(existing.royalty_percent ?? 0)))
+    ) {
+      return Response.json(
+        { error: 'Forbidden: creator_id and royalty_percent cannot be modified.' },
         { status: 403, headers: CORS_HEADERS }
       );
     }
@@ -196,7 +212,10 @@ export async function DELETE(request: Request) {
       return Response.json({ error: 'Invalid hoodie id' }, { status: 400, headers: CORS_HEADERS });
     }
     const existing = store.products.find((p) => p.id === id);
-    if (existing && !authRes.auth.isAdmin && existing.creator_id && existing.creator_id !== authRes.auth.userId) {
+    if (!existing) {
+      return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
+    }
+    if (!authRes.auth.isAdmin && (!existing.creator_id || existing.creator_id !== authRes.auth.userId)) {
       return Response.json(
         { error: 'Forbidden: you can only delete your own hoodies.' },
         { status: 403, headers: CORS_HEADERS }

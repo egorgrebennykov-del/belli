@@ -56,9 +56,10 @@ export async function saveHoodieToProjectStorage(
 
 export async function fetchStoredHoodies(): Promise<BoutiqueProduct[]> {
   const apiBase = requireWavieApiBase();
+  const headers = await getAuthHeaders();
   let res: Response;
   try {
-    res = await fetch(`${apiBase}/api/storage/hoodies`, { cache: 'no-store' });
+    res = await fetch(`${apiBase}/api/storage/hoodies`, { cache: 'no-store', headers });
   } catch {
     throw new Error(`Unable to reach Wavie API server at ${apiBase}. Check your internet connection.`);
   }
@@ -72,10 +73,12 @@ export async function fetchStoredHoodies(): Promise<BoutiqueProduct[]> {
 
 export async function fetchStoredHoodieById(id: string): Promise<BoutiqueProduct | null> {
   const apiBase = requireWavieApiBase();
+  const headers = await getAuthHeaders();
   let res: Response;
   try {
     res = await fetch(`${apiBase}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
       cache: 'no-store',
+      headers,
     });
   } catch {
     throw new Error(`Unable to reach Wavie API server at ${apiBase}. Check your internet connection.`);

@@ -255,6 +255,22 @@ export async function initDb({ defaultUsers, defaultCoupons, defaultPricing, sto
       config jsonb NOT NULL,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
+
+    CREATE INDEX IF NOT EXISTS idx_products_creator_id ON public.products (creator_id);
+    CREATE INDEX IF NOT EXISTS idx_products_community_created ON public.products (is_community_design, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_orders_user_id ON public.orders (user_id);
+    CREATE INDEX IF NOT EXISTS idx_royalties_creator_id ON public.royalties (creator_id);
+
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'chk_products_royalty_percent'
+      ) THEN
+        ALTER TABLE public.products
+          ADD CONSTRAINT chk_products_royalty_percent
+          CHECK (royalty_percent IN (0, 10)) NOT VALID;
+      END IF;
+    END $$;
   `);
 
   // Seed default users ONLY if table is empty

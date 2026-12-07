@@ -19,7 +19,7 @@ export default function ProductDetailsScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { accessToken, isAuthenticated, biometricsEnabled, authenticateWithBiometrics } =
+  const { user, accessToken, isAuthenticated, isPrivileged, biometricsEnabled, authenticateWithBiometrics } =
     useAuth();
   const { favoriteIds, toggleFavorite, addToBag } = useBag();
 
@@ -289,7 +289,8 @@ export default function ProductDetailsScreen() {
             </View>
           ) : null}
 
-          {isAuthenticated ? (
+          {isAuthenticated &&
+          (isPrivileged || (Boolean(product.creator_id) && product.creator_id === user?.id)) ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
               <BelliButton
                 title="Edit Piece"

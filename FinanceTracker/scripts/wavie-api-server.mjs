@@ -306,6 +306,42 @@ export function createWavieServer({ jwksOverride = null } = {}) {
     return true;
   };
 
+  const tryOptionalAuth = async (req) => {
+    const result = await authenticateRequest(req, {
+      getUsers: getServerUsers,
+      requireAdmin: false,
+      jwksOverride,
+    });
+    return result.ok ? result.auth : null;
+  };
+
+  const canViewHoodie = (hoodie, auth) => {
+    if (!hoodie) return false;
+    if (hoodie.is_community_design !== false) return true;
+    if (!auth) return false;
+    return auth.isAdmin || (Boolean(hoodie.creator_id) && hoodie.creator_id === auth.userId);
+  };
+
+  const canMutateHoodie = (hoodie, auth) => {
+    if (!auth || !hoodie) return false;
+    if (auth.isAdmin) return true;
+    return Boolean(hoodie.creator_id) && hoodie.creator_id === auth.userId;
+  };
+
+  const hasForbiddenOwnershipTamper = (body, existing, auth) => {
+    if (auth.isAdmin) return false;
+    if (body.creator_id !== undefined && String(body.creator_id) !== String(existing.creator_id ?? '')) {
+      return true;
+    }
+    if (
+      body.royalty_percent !== undefined &&
+      Number(body.royalty_percent) !== Number(existing.royalty_percent ?? 0)
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   const requireAuth = async (req, res, requireAdmin = false) => {
     const result = await authenticateRequest(req, {
       getUsers: getServerUsers,
@@ -440,16 +476,23 @@ export function createWavieServer({ jwksOverride = null } = {}) {
     // HOODIES STORAGE API
     if (pathname === '/api/storage/hoodies') {
       if (req.method === 'GET') {
+        if (!enforceRateLimit(req, res, 'hoodie-read', 180)) return;
         const singleId = url.searchParams.get('id');
+        const optAuth = await tryOptionalAuth(req);
         if (isPostgresActive()) {
           if (singleId) {
             const product = await dbGetProductById(singleId);
             if (!product) return sendJson(res, 404, { product: null });
+            if (!canViewHoodie(product, optAuth)) {
+              return sendJson(res, 403, { error: 'Forbidden: this personal hoodie is private.' });
+            }
             return sendJson(res, 200, { product: resolveProductUrls(product, reqOrigin) });
           }
           const rows = await dbListProducts();
           return sendJson(res, 200, {
-            products: rows.map((p) => resolveProductUrls(p, reqOrigin)),
+            products: rows
+              .filter((p) => canViewHoodie(p, optAuth))
+              .map((p) => resolveProductUrls(p, reqOrigin)),
           });
         }
 
@@ -463,9 +506,14 @@ export function createWavieServer({ jwksOverride = null } = {}) {
           try {
             const meta = resolveProductUrls(JSON.parse(fs.readFileSync(metaPath, 'utf8')), reqOrigin);
             if (singleId && meta.id === singleId) {
+              if (!canViewHoodie(meta, optAuth)) {
+                return sendJson(res, 403, { error: 'Forbidden: this personal hoodie is private.' });
+              }
               return sendJson(res, 200, { product: meta });
             }
-            products.push(meta);
+            if (canViewHoodie(meta, optAuth)) {
+              products.push(meta);
+            }
           } catch {
             // skip invalid
           }
@@ -608,8 +656,13 @@ export function createWavieServer({ jwksOverride = null } = {}) {
         if (isPostgresActive()) {
           const existingDb = await dbGetProductById(String(id));
           if (!existingDb) return sendJson(res, 404, { error: 'Hoodie not found' });
-          if (!auth.isAdmin && existingDb.creator_id && existingDb.creator_id !== auth.userId) {
+          if (!canMutateHoodie(existingDb, auth)) {
             return sendJson(res, 403, { error: 'Forbidden: you can only edit your own hoodies.' });
+          }
+          if (hasForbiddenOwnershipTamper(body, existingDb, auth)) {
+            return sendJson(res, 403, {
+              error: 'Forbidden: creator_id and royalty_percent cannot be modified.',
+            });
           }
           const updated = await dbUpdateProduct(String(id), body);
           return sendJson(res, 200, { product: resolveProductUrls(updated, reqOrigin) });
@@ -619,8 +672,13 @@ export function createWavieServer({ jwksOverride = null } = {}) {
           return sendJson(res, 404, { error: 'Hoodie not found' });
         }
         const existing = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-        if (!auth.isAdmin && existing.creator_id && existing.creator_id !== auth.userId) {
+        if (!canMutateHoodie(existing, auth)) {
           return sendJson(res, 403, { error: 'Forbidden: you can only edit your own hoodies.' });
+        }
+        if (hasForbiddenOwnershipTamper(body, existing, auth)) {
+          return sendJson(res, 403, {
+            error: 'Forbidden: creator_id and royalty_percent cannot be modified.',
+          });
         }
         const updated = {
           ...existing,
@@ -647,17 +705,18 @@ export function createWavieServer({ jwksOverride = null } = {}) {
         if (isPostgresActive()) {
           const existingDb = await dbGetProductById(id);
           if (!existingDb) return sendJson(res, 404, { error: 'Hoodie not found' });
-          if (!auth.isAdmin && existingDb.creator_id && existingDb.creator_id !== auth.userId) {
+          if (!canMutateHoodie(existingDb, auth)) {
             return sendJson(res, 403, { error: 'Forbidden: you can only delete your own hoodies.' });
           }
           await dbDeleteProduct(id);
         } else {
           const metaPath = path.join(STORAGE_ROOT, path.basename(id), 'metadata.json');
-          if (fs.existsSync(metaPath)) {
-            const existing = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-            if (!auth.isAdmin && existing.creator_id && existing.creator_id !== auth.userId) {
-              return sendJson(res, 403, { error: 'Forbidden: you can only delete your own hoodies.' });
-            }
+          if (!fs.existsSync(metaPath)) {
+            return sendJson(res, 404, { error: 'Hoodie not found' });
+          }
+          const existing = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+          if (!canMutateHoodie(existing, auth)) {
+            return sendJson(res, 403, { error: 'Forbidden: you can only delete your own hoodies.' });
           }
         }
         const dir = path.join(STORAGE_ROOT, path.basename(id));

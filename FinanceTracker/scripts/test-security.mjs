@@ -324,3 +324,106 @@ test('8. Rate limiting enforces 429 Too Many Requests with Retry-After header', 
   }
   assert.equal(got429, true, 'Expected rate limiter to trigger 429 after 60 req/min');
 });
+
+test('9. Creator cannot tamper with creator_id or royalty_percent on PATCH (403)', async () => {
+  resetRateLimitsForTests();
+  const createRes = await fetch(`${baseUrl}/api/storage/hoodies`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${regularUserToken}`,
+    },
+    body: JSON.stringify({
+      title: 'Anti Tamper Hoodie',
+      price: 49,
+      royalty_percent: 99,
+      is_community_design: true,
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const { product } = await createRes.json();
+  assert.equal(product.royalty_percent, 10, 'Server must enforce fixed 10% royalty on POST');
+
+  const impersonateRes = await fetch(`${baseUrl}/api/storage/hoodies?id=${product.id}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${regularUserToken}`,
+    },
+    body: JSON.stringify({ creator_id: 'usr-demo-admin' }),
+  });
+  assert.equal(impersonateRes.status, 403);
+
+  const royaltyTamperRes = await fetch(`${baseUrl}/api/storage/hoodies?id=${product.id}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${regularUserToken}`,
+    },
+    body: JSON.stringify({ royalty_percent: 50 }),
+  });
+  assert.equal(royaltyTamperRes.status, 403);
+
+  // Clean up
+  const delRes = await fetch(`${baseUrl}/api/storage/hoodies?id=${product.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${regularUserToken}` },
+  });
+  assert.equal(delRes.status, 200);
+});
+
+test('10. Public marketplace browsing works without login while private personal hoodies stay private', async () => {
+  resetRateLimitsForTests();
+
+  const privRes = await fetch(`${baseUrl}/api/storage/hoodies`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${regularUserToken}`,
+    },
+    body: JSON.stringify({
+      title: 'My Private Personal Hoodie',
+      price: 40,
+      is_community_design: false,
+    }),
+  });
+  assert.equal(privRes.status, 201);
+  const { product: privHoodie } = await privRes.json();
+
+  // Anonymous GET list works (200) and MUST NOT include private personal hoodie
+  const anonListRes = await fetch(`${baseUrl}/api/storage/hoodies`);
+  assert.equal(anonListRes.status, 200);
+  const anonList = await anonListRes.json();
+  assert.ok(!anonList.products.some((p) => p.id === privHoodie.id), 'Private hoodie must be hidden from anonymous list');
+
+  // Anonymous or other user GET by id on private hoodie -> 403
+  const anonSingle = await fetch(`${baseUrl}/api/storage/hoodies?id=${privHoodie.id}`);
+  assert.equal(anonSingle.status, 403);
+  const otherSingle = await fetch(`${baseUrl}/api/storage/hoodies?id=${privHoodie.id}`, {
+    headers: { Authorization: `Bearer ${otherUserToken}` },
+  });
+  assert.equal(otherSingle.status, 403);
+
+  // Owner can read own private hoodie -> 200
+  const ownerSingle = await fetch(`${baseUrl}/api/storage/hoodies?id=${privHoodie.id}`, {
+    headers: { Authorization: `Bearer ${regularUserToken}` },
+  });
+  assert.equal(ownerSingle.status, 200);
+
+  // Admin can moderate (edit + delete) any hoodie -> 200
+  const adminMod = await fetch(`${baseUrl}/api/storage/hoodies?id=${privHoodie.id}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ title: 'Moderated by Admin' }),
+  });
+  assert.equal(adminMod.status, 200);
+
+  const adminDel = await fetch(`${baseUrl}/api/storage/hoodies?id=${privHoodie.id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(adminDel.status, 200);
+});
