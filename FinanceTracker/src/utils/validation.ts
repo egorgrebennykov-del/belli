@@ -21,6 +21,8 @@ export function validateLoginForm(values: {
     errors.password = 'Password is required.';
   } else if (values.password.length < 9) {
     errors.password = 'Password must be at least 9 characters.';
+  } else if (values.password.length > 50) {
+    errors.password = 'Password must be 50 characters or less.';
   }
 
   return { isValid: Object.keys(errors).length === 0, errors };
@@ -61,11 +63,13 @@ export function validateRegisterForm(values: {
     errors.email = 'Enter a valid email address.';
   }
 
-  // Matches Nhost config: passwordMinLength = 9
+  // Matches Nhost config: passwordMinLength = 9, maxLength = 50
   if (!values.password) {
     errors.password = 'Password is required.';
   } else if (values.password.length < 9) {
     errors.password = 'Password must be at least 9 characters (Nhost policy).';
+  } else if (values.password.length > 50) {
+    errors.password = 'Password must be 50 characters or less (Nhost policy).';
   } else if (!/[A-Za-z]/.test(values.password) || !/\d/.test(values.password)) {
     errors.password = 'Password must include at least one letter and one number.';
   }

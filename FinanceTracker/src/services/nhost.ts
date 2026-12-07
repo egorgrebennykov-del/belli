@@ -1,7 +1,6 @@
 import { WAVIE_HOODIES } from '@/data/hoodies';
 import { fetchStoredHoodieById, fetchStoredHoodies } from '@/services/hoodie-storage';
 import { HoodieObjectLayer } from '@/utils/ai-designer';
-import { hashPassword } from '@/utils/crypto';
 
 const SUBDOMAIN = process.env.EXPO_PUBLIC_NHOST_SUBDOMAIN || 'ylllixqgmpirlkpdujwc';
 const REGION = process.env.EXPO_PUBLIC_NHOST_REGION || 'eu-central-1';
@@ -91,13 +90,17 @@ async function authRequest<T>(path: string, body: Record<string, unknown>): Prom
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const rawMsg = String(data?.message || data?.error || '');
+    const reason = typeof data?.reason === 'string' && data.reason ? `: ${data.reason}` : '';
     if (rawMsg === 'schema-validation-error' || data?.error === 'schema-validation-error') {
-      throw new Error('Please enter a valid email address and password (9+ characters).');
+      throw new Error(`Invalid input${reason || '. Please check your email and password (9–50 characters).'}`);
     }
     if (rawMsg === 'invalid-email-password' || data?.error === 'invalid-email-password') {
       throw new Error('Incorrect email or password. Please try again.');
     }
-    throw new Error(rawMsg || `Auth error (${res.status})`);
+    if (rawMsg === 'email-already-in-use' || data?.error === 'email-already-in-use') {
+      throw new Error('An account with this email already exists. Please sign in instead.');
+    }
+    throw new Error((rawMsg ? `${rawMsg}${reason}` : '') || `Auth error (${res.status})`);
   }
   return data as T;
 }
@@ -117,10 +120,9 @@ interface NhostAuthResponse {
 
 export async function nhostSignIn(email: string, password: string): Promise<NhostSession> {
   const cleanEmail = email.trim().toLowerCase();
-  const encryptedPassword = await hashPassword(cleanEmail, password);
   const data = await authRequest<NhostAuthResponse>('/signin/email-password', {
     email: cleanEmail,
-    password: encryptedPassword,
+    password,
   });
 
   if (!data.session) {
@@ -146,10 +148,9 @@ export async function nhostSignUp(input: {
   displayName: string;
 }): Promise<{ session: NhostSession | null; verificationRequired: boolean }> {
   const cleanEmail = input.email.trim().toLowerCase();
-  const encryptedPassword = await hashPassword(cleanEmail, input.password);
   const data = await authRequest<NhostAuthResponse>('/signup/email-password', {
     email: cleanEmail,
-    password: encryptedPassword,
+    password: input.password,
     options: {
       displayName: input.displayName.trim(),
     },
