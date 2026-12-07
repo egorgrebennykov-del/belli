@@ -17,12 +17,22 @@ import { isPrivilegedUser, resolveUserRoles } from '@/utils/roles';
 const SESSION_KEY = 'belli_nhost_session';
 const BIOMETRICS_KEY = 'belli_biometrics_enabled';
 
-const TEST_VIP_EXPECTED_HASH_INPUT = {
-  username: 'test_vip_1',
-  email: 'test_vip_1@wavie.store',
-  password: 'test_vip_1',
-  roles: ['VIP', 'Developer'] as UserRole[],
-};
+const TEST_ACCOUNTS = [
+  {
+    id: 'test_vip_1',
+    username: 'test_vip_1',
+    email: 'test_vip_1@wavie.store',
+    password: 'test_vip_1',
+    roles: ['VIP', 'Developer'] as UserRole[],
+  },
+  {
+    id: 'test_user_1',
+    username: 'test_user_1',
+    email: 'test_user_1@wavie.store',
+    password: 'test_user_1',
+    roles: ['User'] as UserRole[],
+  },
+];
 
 interface AuthContextValue {
   user: NhostUser | null;
@@ -119,32 +129,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = async (identifier: string, password: string) => {
     const clean = identifier.trim().toLowerCase();
 
-    // Provisioned test_vip_1 account (VIP + Developer) verified with SHA-256 hash
-    if (
-      clean === TEST_VIP_EXPECTED_HASH_INPUT.username ||
-      clean === TEST_VIP_EXPECTED_HASH_INPUT.email
-    ) {
-      const providedHash = await hashPassword(TEST_VIP_EXPECTED_HASH_INPUT.email, password);
-      const expectedHash = await hashPassword(
-        TEST_VIP_EXPECTED_HASH_INPUT.email,
-        TEST_VIP_EXPECTED_HASH_INPUT.password
-      );
+    // Provisioned test accounts (test_vip_1 & test_user_1) verified with SHA-256 hash
+    const matchedTest = TEST_ACCOUNTS.find(
+      (acc) => clean === acc.username || clean === acc.email
+    );
+    if (matchedTest) {
+      const providedHash = await hashPassword(matchedTest.email, password);
+      const expectedHash = await hashPassword(matchedTest.email, matchedTest.password);
 
       if (providedHash !== expectedHash) {
-        throw new Error('Invalid password for test_vip_1.');
+        throw new Error(`Invalid password for ${matchedTest.username}.`);
       }
 
       await persistSession({
         accessToken: `wavie-vip-token-${providedHash.slice(0, 16)}`,
         refreshToken: 'local-vip-refresh',
         user: {
-          id: 'test_vip_1',
-          email: TEST_VIP_EXPECTED_HASH_INPUT.email,
-          displayName: 'test_vip_1',
-          roles: TEST_VIP_EXPECTED_HASH_INPUT.roles,
+          id: matchedTest.id,
+          email: matchedTest.email,
+          displayName: matchedTest.username,
+          roles: matchedTest.roles,
         },
       });
       return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      throw new Error(
+        'Enter your full email address (e.g. name@wavie.store), or use test_vip_1 / test_user_1.'
+      );
     }
 
     const nextSession = await nhostSignIn(clean, password);

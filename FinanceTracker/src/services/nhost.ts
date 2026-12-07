@@ -90,7 +90,14 @@ async function authRequest<T>(path: string, body: Record<string, unknown>): Prom
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.message || data?.error || `Auth error (${res.status})`);
+    const rawMsg = String(data?.message || data?.error || '');
+    if (rawMsg === 'schema-validation-error' || data?.error === 'schema-validation-error') {
+      throw new Error('Please enter a valid email address and password (9+ characters).');
+    }
+    if (rawMsg === 'invalid-email-password' || data?.error === 'invalid-email-password') {
+      throw new Error('Incorrect email or password. Please try again.');
+    }
+    throw new Error(rawMsg || `Auth error (${res.status})`);
   }
   return data as T;
 }
