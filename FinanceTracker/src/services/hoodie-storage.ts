@@ -1,4 +1,5 @@
 import { requireWavieApiBase } from '@/services/api-base';
+import { getAuthHeaders } from '@/services/auth-headers';
 import { BoutiqueProduct, ProductInput } from '@/services/nhost';
 import { HoodieObjectLayer, StudioLayer } from '@/utils/ai-designer';
 
@@ -40,9 +41,10 @@ export async function saveHoodieToProjectStorage(
   payload: SaveCustomHoodiePayload
 ): Promise<{ product: BoutiqueProduct; storageFolder: string }> {
   const apiBase = requireWavieApiBase();
+  const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
   const res = await fetch(`${apiBase}/api/storage/hoodies`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload),
   });
   const data = await res.json().catch(() => ({}));
@@ -92,9 +94,10 @@ export async function updateStoredHoodie(
   patch: Partial<ProductInput>
 ): Promise<BoutiqueProduct> {
   const apiBase = requireWavieApiBase();
+  const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
   const res = await fetch(`${apiBase}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ id, ...patch }),
   });
   const data = await res.json().catch(() => ({}));
@@ -106,8 +109,10 @@ export async function updateStoredHoodie(
 
 export async function deleteStoredHoodie(id: string): Promise<void> {
   const apiBase = requireWavieApiBase();
+  const headers = await getAuthHeaders();
   const res = await fetch(`${apiBase}/api/storage/hoodies?id=${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    headers,
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));

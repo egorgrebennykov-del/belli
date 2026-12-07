@@ -1,3 +1,4 @@
+import { authenticateCloudRequest } from '@/utils/cloud-auth';
 import {
   CloudProduct,
   CORS_HEADERS,
@@ -44,8 +45,12 @@ export async function POST(request: Request) {
   try {
     const url = new URL(request.url);
     const origin = url.origin;
-    const body = (await request.json()) as Record<string, unknown>;
     const store = getCloudStore();
+    const authRes = await authenticateCloudRequest(request, { users: store.users });
+    if (!authRes.ok) {
+      return Response.json({ error: authRes.error }, { status: authRes.status, headers: CORS_HEADERS });
+    }
+    const body = (await request.json()) as Record<string, unknown>;
 
     const designId = `custom-${Date.now()}`;
     const printSide = body.print_side === 'back' ? 'back' : 'front';
@@ -130,17 +135,27 @@ export async function PATCH(request: Request) {
   try {
     const url = new URL(request.url);
     const origin = url.origin;
+    const store = getCloudStore();
+    const authRes = await authenticateCloudRequest(request, { users: store.users });
+    if (!authRes.ok) {
+      return Response.json({ error: authRes.error }, { status: authRes.status, headers: CORS_HEADERS });
+    }
     const body = (await request.json()) as Record<string, unknown>;
     const id = url.searchParams.get('id') || String(body.id || '');
     if (!id) {
       return Response.json({ error: 'Valid hoodie id is required' }, { status: 400, headers: CORS_HEADERS });
     }
-    const store = getCloudStore();
     const idx = store.products.findIndex((p) => p.id === id);
     if (idx < 0) {
       return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
     }
     const existing = store.products[idx];
+    if (!authRes.auth.isAdmin && existing.creator_id && existing.creator_id !== authRes.auth.userId) {
+      return Response.json(
+        { error: 'Forbidden: you can only edit your own hoodies.' },
+        { status: 403, headers: CORS_HEADERS }
+      );
+    }
     const updated: CloudProduct = {
       ...existing,
       ...(body.title !== undefined ? { title: String(body.title).trim() } : {}),
@@ -171,11 +186,22 @@ export const PUT = PATCH;
 export async function DELETE(request: Request) {
   try {
     const url = new URL(request.url);
+    const store = getCloudStore();
+    const authRes = await authenticateCloudRequest(request, { users: store.users });
+    if (!authRes.ok) {
+      return Response.json({ error: authRes.error }, { status: authRes.status, headers: CORS_HEADERS });
+    }
     const id = url.searchParams.get('id');
     if (!id) {
       return Response.json({ error: 'Invalid hoodie id' }, { status: 400, headers: CORS_HEADERS });
     }
-    const store = getCloudStore();
+    const existing = store.products.find((p) => p.id === id);
+    if (existing && !authRes.auth.isAdmin && existing.creator_id && existing.creator_id !== authRes.auth.userId) {
+      return Response.json(
+        { error: 'Forbidden: you can only delete your own hoodies.' },
+        { status: 403, headers: CORS_HEADERS }
+      );
+    }
     store.products = store.products.filter((p) => p.id !== id);
     return Response.json({ deleted: true }, { headers: CORS_HEADERS });
   } catch (err) {

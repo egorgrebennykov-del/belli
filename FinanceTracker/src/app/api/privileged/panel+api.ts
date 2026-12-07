@@ -1,3 +1,4 @@
+import { authenticateCloudRequest } from '@/utils/cloud-auth';
 import { CORS_HEADERS, getCloudStore } from '@/utils/cloud-store';
 import { CouponAction, normalizeCoupon } from '@/utils/coupons';
 import { PricingInput } from '@/utils/pricing';
@@ -12,20 +13,39 @@ export async function GET(request: Request) {
     const resource = url.searchParams.get('resource') || 'all';
     const store = getCloudStore();
 
-    if (resource === 'users') return Response.json({ users: store.users }, { headers: CORS_HEADERS });
-    if (resource === 'orders') return Response.json({ orders: store.orders }, { headers: CORS_HEADERS });
-    if (resource === 'coupons') return Response.json({ coupons: store.coupons }, { headers: CORS_HEADERS });
-    if (resource === 'pricing') return Response.json({ pricing: store.pricing }, { headers: CORS_HEADERS });
-    if (resource === 'royalties') return Response.json({ royalties: store.royalties }, { headers: CORS_HEADERS });
+    const isSelfOrCheckoutRead = resource === 'wallet' || resource === 'coupons';
+    const authRes = await authenticateCloudRequest(request, {
+      users: store.users,
+      requireAdmin: !isSelfOrCheckoutRead,
+    });
+    if (!authRes.ok) {
+      return Response.json({ error: authRes.error }, { status: authRes.status, headers: CORS_HEADERS });
+    }
+    const { auth } = authRes;
+
+    if (resource === 'coupons') {
+      if (auth.isAdmin) {
+        return Response.json({ coupons: store.coupons }, { headers: CORS_HEADERS });
+      }
+      const visible = store.coupons.filter((c) => {
+        if (!c.active) return false;
+        const target = c.action?.target;
+        if (!target || target.applyToAll !== false) return true;
+        return Array.isArray(target.userIds) && target.userIds.includes(auth.userId);
+      });
+      return Response.json({ coupons: visible }, { headers: CORS_HEADERS });
+    }
 
     if (resource === 'wallet') {
-      const userId = url.searchParams.get('userId') || '';
-      const email = (url.searchParams.get('email') || '').toLowerCase();
+      const targetUserId = auth.isAdmin ? url.searchParams.get('userId') || auth.userId : auth.userId;
+      const targetEmail = (
+        auth.isAdmin ? url.searchParams.get('email') || auth.email || '' : auth.email || ''
+      ).toLowerCase();
       const matchedUser = store.users.find(
-        (u) => (userId && u.id === userId) || (email && u.email.toLowerCase() === email)
+        (u) => (targetUserId && u.id === targetUserId) || (targetEmail && u.email.toLowerCase() === targetEmail)
       );
       const userPayouts = store.royalties.filter(
-        (r) => (userId && r.creatorId === userId) || (email && r.creatorEmail.toLowerCase() === email)
+        (r) => (targetUserId && r.creatorId === targetUserId) || (targetEmail && r.creatorEmail.toLowerCase() === targetEmail)
       );
       const computedEarned = userPayouts.reduce((sum, r) => sum + (Number(r.earnedAmount) || 0), 0);
       const computedSold = userPayouts.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
@@ -41,6 +61,11 @@ export async function GET(request: Request) {
         { headers: CORS_HEADERS }
       );
     }
+
+    if (resource === 'users') return Response.json({ users: store.users }, { headers: CORS_HEADERS });
+    if (resource === 'orders') return Response.json({ orders: store.orders }, { headers: CORS_HEADERS });
+    if (resource === 'pricing') return Response.json({ pricing: store.pricing }, { headers: CORS_HEADERS });
+    if (resource === 'royalties') return Response.json({ royalties: store.royalties }, { headers: CORS_HEADERS });
 
     return Response.json(
       {
@@ -66,6 +91,15 @@ export async function POST(request: Request) {
     const resource = String(body.resource || '');
     const action = String(body.action || '');
     const store = getCloudStore();
+
+    const isCustomerOrderCreate = resource === 'orders' && action !== 'update-status';
+    const authRes = await authenticateCloudRequest(request, {
+      users: store.users,
+      requireAdmin: !isCustomerOrderCreate,
+    });
+    if (!authRes.ok) {
+      return Response.json({ error: authRes.error }, { status: authRes.status, headers: CORS_HEADERS });
+    }
 
     if (resource === 'users') {
       if (action === 'update') {

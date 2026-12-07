@@ -1,4 +1,5 @@
 import { requireWavieApiBase } from '@/services/api-base';
+import { getAuthHeaders } from '@/services/auth-headers';
 import { UserRole } from '@/services/nhost';
 import { CouponAction, normalizeCoupon, PromoCoupon } from '@/utils/coupons';
 import { PricingInput } from '@/utils/pricing';
@@ -6,6 +7,12 @@ import { UserStatus } from '@/utils/roles';
 
 function getPanelBase(): string {
   return requireWavieApiBase();
+}
+
+async function panelFetch(pathAndQuery: string, init: RequestInit = {}): Promise<Response> {
+  const existingHeaders = (init.headers || {}) as Record<string, string>;
+  const headers = await getAuthHeaders(existingHeaders);
+  return fetch(`${getPanelBase()}${pathAndQuery}`, { ...init, headers });
 }
 
 export interface PanelUser {
@@ -96,7 +103,7 @@ export interface CreateCouponPayload {
 }
 
 export async function fetchPrivilegedDashboard(): Promise<PrivilegedDashboardData> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, { cache: 'no-store' });
+  const res = await panelFetch(`/api/privileged/panel`, { cache: 'no-store' });
   if (!res.ok) {
     throw new Error(`Failed to load privileged panel (${res.status})`);
   }
@@ -108,7 +115,7 @@ export async function fetchPrivilegedDashboard(): Promise<PrivilegedDashboardDat
 }
 
 export async function fetchCoupons(): Promise<PanelCoupon[]> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel?resource=coupons`, { cache: 'no-store' });
+  const res = await panelFetch(`/api/privileged/panel?resource=coupons`, { cache: 'no-store' });
   if (!res.ok) return [];
   const data = (await res.json()) as { coupons?: PanelCoupon[] };
   return (data.coupons || []).map((c) => normalizeCoupon(c));
@@ -121,7 +128,7 @@ export async function createUserByAdmin(input: {
   status: UserStatus;
   roles: UserRole[];
 }): Promise<PanelUser[]> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resource: 'users', action: 'create', ...input }),
@@ -136,7 +143,7 @@ export async function updateUserStatusAndRoles(
   status: UserStatus,
   roles: UserRole[]
 ): Promise<PanelUser[]> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resource: 'users', action: 'update', id, status, roles }),
@@ -147,7 +154,7 @@ export async function updateUserStatusAndRoles(
 }
 
 export async function deleteUserByAdmin(id: string): Promise<PanelUser[]> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resource: 'users', action: 'delete', id }),
@@ -169,7 +176,7 @@ export async function submitOrderRecord(input: {
   giftName?: string | null;
   userId?: string | null;
 }): Promise<PanelOrder> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resource: 'orders', action: 'create', ...input }),
@@ -183,7 +190,7 @@ export async function updateOrderStatusByAdmin(
   id: string,
   status: OrderStatus
 ): Promise<PanelOrder[]> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resource: 'orders', action: 'update-status', id, status }),
@@ -194,7 +201,7 @@ export async function updateOrderStatusByAdmin(
 }
 
 export async function createPromoCoupon(payload: CreateCouponPayload): Promise<PanelCoupon[]> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -213,7 +220,7 @@ export async function createPromoCoupon(payload: CreateCouponPayload): Promise<P
 }
 
 export async function togglePromoCoupon(id: string): Promise<PanelCoupon[]> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resource: 'coupons', action: 'toggle', id }),
@@ -224,7 +231,7 @@ export async function togglePromoCoupon(id: string): Promise<PanelCoupon[]> {
 }
 
 export async function deletePromoCoupon(id: string): Promise<PanelCoupon[]> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resource: 'coupons', action: 'delete', id }),
@@ -235,7 +242,7 @@ export async function deletePromoCoupon(id: string): Promise<PanelCoupon[]> {
 }
 
 export async function savePricingConfig(pricing: PricingInput): Promise<PricingInput> {
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel`, {
+  const res = await panelFetch(`/api/privileged/panel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ resource: 'pricing', action: 'save', pricing }),
@@ -252,7 +259,7 @@ export async function fetchCreatorWallet(
   const params = new URLSearchParams({ resource: 'wallet' });
   if (userId) params.set('userId', userId);
   if (email) params.set('email', email);
-  const res = await fetch(`${getPanelBase()}/api/privileged/panel?${params.toString()}`, { cache: 'no-store' });
+  const res = await panelFetch(`/api/privileged/panel?${params.toString()}`, { cache: 'no-store' });
   if (!res.ok) {
     return { balance: 0, totalEarned: 0, designsSold: 0, payouts: [] };
   }

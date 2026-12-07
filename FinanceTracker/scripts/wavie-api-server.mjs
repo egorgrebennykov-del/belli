@@ -5,6 +5,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  authenticateRequest,
+  checkRateLimit,
+  isSafePublicImageUrl,
+} from './wavie-auth.mjs';
+
+import {
   dbCreateCoupon,
   dbCreateOrder,
   dbCreateProduct,
@@ -282,7 +288,38 @@ function resolveProductUrls(product, reqOrigin) {
   return { ...product, image: img, artwork_image: art };
 }
 
-const server = http.createServer(async (req, res) => {
+export function createWavieServer({ jwksOverride = null } = {}) {
+  const getServerUsers = async () =>
+    isPostgresActive() ? dbListUsers() : readJson(USERS_FILE, DEFAULT_USERS);
+
+  const enforceRateLimit = (req, res, bucket, maxRequests) => {
+    const rl = checkRateLimit(req, bucket, maxRequests);
+    if (!rl.allowed) {
+      res.writeHead(429, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Retry-After': String(rl.retryAfterSec),
+      });
+      res.end(JSON.stringify({ error: 'Too many requests. Please slow down.' }));
+      return false;
+    }
+    return true;
+  };
+
+  const requireAuth = async (req, res, requireAdmin = false) => {
+    const result = await authenticateRequest(req, {
+      getUsers: getServerUsers,
+      requireAdmin,
+      jwksOverride,
+    });
+    if (!result.ok) {
+      sendJson(res, result.status, { error: result.error });
+      return null;
+    }
+    return result.auth;
+  };
+
+  return http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -328,9 +365,10 @@ const server = http.createServer(async (req, res) => {
     }
     // CORS-safe Image Proxy for Web Canvas export (/api/proxy-image?url=...)
     if (pathname === '/api/proxy-image' && req.method === 'GET') {
+      if (!enforceRateLimit(req, res, 'proxy', 40)) return;
       const target = url.searchParams.get('url');
-      if (!target || !/^https?:\/\//i.test(target)) {
-        return sendJson(res, 400, { error: 'Invalid url parameter' });
+      if (!target || !isSafePublicImageUrl(target)) {
+        return sendJson(res, 400, { error: 'Invalid or disallowed image URL' });
       }
       try {
         const upstream = await fetch(target);
@@ -438,6 +476,9 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === 'POST') {
+        if (!enforceRateLimit(req, res, 'hoodie-write', 30)) return;
+        const auth = await requireAuth(req, res, false);
+        if (!auth) return;
         const body = await readBody(req);
         const designId = `custom-${Date.now()}`;
         const designDir = path.join(STORAGE_ROOT, designId);
@@ -531,8 +572,8 @@ const server = http.createServer(async (req, res) => {
           selected_size: body.is_community_design !== false ? 'ALL' : body.selected_size || 'M',
           available_sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
           objects_json: body.objects_json ?? [],
-          creator_id: body.creator_id ?? null,
-          creator_username: body.creator_username ?? 'community',
+          creator_id: auth.userId,
+          creator_username: body.creator_username ?? (auth.email ? auth.email.split('@')[0] : 'community'),
           creator_name: body.creator_name ?? 'Wavie Creator',
           royalty_percent: body.is_community_design !== false ? 10 : 0,
           is_community_design: body.is_community_design !== false,
@@ -556,14 +597,21 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === 'PATCH' || req.method === 'PUT') {
+        if (!enforceRateLimit(req, res, 'hoodie-write', 30)) return;
+        const auth = await requireAuth(req, res, false);
+        if (!auth) return;
         const body = await readBody(req);
         const id = url.searchParams.get('id') || body.id;
         if (!id || !String(id).startsWith('custom-')) {
           return sendJson(res, 400, { error: 'Valid custom hoodie id is required' });
         }
         if (isPostgresActive()) {
+          const existingDb = await dbGetProductById(String(id));
+          if (!existingDb) return sendJson(res, 404, { error: 'Hoodie not found' });
+          if (!auth.isAdmin && existingDb.creator_id && existingDb.creator_id !== auth.userId) {
+            return sendJson(res, 403, { error: 'Forbidden: you can only edit your own hoodies.' });
+          }
           const updated = await dbUpdateProduct(String(id), body);
-          if (!updated) return sendJson(res, 404, { error: 'Hoodie not found' });
           return sendJson(res, 200, { product: resolveProductUrls(updated, reqOrigin) });
         }
         const metaPath = path.join(STORAGE_ROOT, path.basename(String(id)), 'metadata.json');
@@ -571,6 +619,9 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 404, { error: 'Hoodie not found' });
         }
         const existing = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        if (!auth.isAdmin && existing.creator_id && existing.creator_id !== auth.userId) {
+          return sendJson(res, 403, { error: 'Forbidden: you can only edit your own hoodies.' });
+        }
         const updated = {
           ...existing,
           ...(body.title !== undefined ? { title: String(body.title).trim() } : {}),
@@ -588,10 +639,26 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === 'DELETE') {
+        if (!enforceRateLimit(req, res, 'hoodie-write', 30)) return;
+        const auth = await requireAuth(req, res, false);
+        if (!auth) return;
         const id = url.searchParams.get('id');
         if (!id || !id.startsWith('custom-')) return sendJson(res, 400, { error: 'Invalid id' });
         if (isPostgresActive()) {
+          const existingDb = await dbGetProductById(id);
+          if (!existingDb) return sendJson(res, 404, { error: 'Hoodie not found' });
+          if (!auth.isAdmin && existingDb.creator_id && existingDb.creator_id !== auth.userId) {
+            return sendJson(res, 403, { error: 'Forbidden: you can only delete your own hoodies.' });
+          }
           await dbDeleteProduct(id);
+        } else {
+          const metaPath = path.join(STORAGE_ROOT, path.basename(id), 'metadata.json');
+          if (fs.existsSync(metaPath)) {
+            const existing = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+            if (!auth.isAdmin && existing.creator_id && existing.creator_id !== auth.userId) {
+              return sendJson(res, 403, { error: 'Forbidden: you can only delete your own hoodies.' });
+            }
+          }
         }
         const dir = path.join(STORAGE_ROOT, path.basename(id));
         if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
@@ -599,10 +666,15 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // PRIVILEGED PANEL API
+    // PRIVILEGED PANEL API (Strictly protected by JWT auth & server-side Admin RBAC)
     if (pathname === '/api/privileged/panel') {
       if (req.method === 'GET') {
+        if (!enforceRateLimit(req, res, 'panel-read', 60)) return;
         const resource = url.searchParams.get('resource') || 'all';
+        const isSelfOrCheckoutRead = resource === 'wallet' || resource === 'coupons';
+        const auth = await requireAuth(req, res, !isSelfOrCheckoutRead);
+        if (!auth) return;
+
         const pgOn = isPostgresActive();
         const users = pgOn ? await dbListUsers() : readJson(USERS_FILE, DEFAULT_USERS);
         const orders = pgOn ? await dbListOrders() : readJson(ORDERS_FILE, []);
@@ -610,21 +682,35 @@ const server = http.createServer(async (req, res) => {
         const pricing = pgOn ? await dbGetPricing(DEFAULT_PRICING) : readJson(PRICING_FILE, DEFAULT_PRICING);
         const royalties = pgOn ? await dbListRoyalties() : readJson(ROYALTIES_FILE, []);
 
-        if (resource === 'users') return sendJson(res, 200, { users });
-        if (resource === 'orders') return sendJson(res, 200, { orders });
-        if (resource === 'coupons') return sendJson(res, 200, { coupons });
-        if (resource === 'pricing') return sendJson(res, 200, { pricing });
-        if (resource === 'royalties') return sendJson(res, 200, { royalties });
+        if (resource === 'coupons') {
+          if (auth.isAdmin) {
+            return sendJson(res, 200, { coupons });
+          }
+          // Non-admin checkout: return ONLY active public or self-targeted coupons
+          const visible = coupons.filter((c) => {
+            if (!c.active) return false;
+            const target = c.action?.target;
+            if (!target || target.applyToAll !== false) return true;
+            return Array.isArray(target.userIds) && target.userIds.includes(auth.userId);
+          });
+          return sendJson(res, 200, { coupons: visible });
+        }
+
         if (resource === 'wallet') {
-          const userId = url.searchParams.get('userId') || '';
-          const email = (url.searchParams.get('email') || '').toLowerCase();
+          // Non-admins can ONLY read their own wallet (derived from verified JWT, never query params!)
+          const targetUserId = auth.isAdmin ? url.searchParams.get('userId') || auth.userId : auth.userId;
+          const targetEmail = (
+            auth.isAdmin ? url.searchParams.get('email') || auth.email || '' : auth.email || ''
+          ).toLowerCase();
           const matchedUser = users.find(
-            (u) => (userId && u.id === userId) || (email && String(u.email || '').toLowerCase() === email)
+            (u) =>
+              (targetUserId && u.id === targetUserId) ||
+              (targetEmail && String(u.email || '').toLowerCase() === targetEmail)
           );
           const userPayouts = royalties.filter(
             (r) =>
-              (userId && r.creatorId === userId) ||
-              (email && String(r.creatorEmail || '').toLowerCase() === email)
+              (targetUserId && r.creatorId === targetUserId) ||
+              (targetEmail && String(r.creatorEmail || '').toLowerCase() === targetEmail)
           );
           const computedEarned = userPayouts.reduce((sum, r) => sum + (Number(r.earnedAmount) || 0), 0);
           const computedSold = userPayouts.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
@@ -637,12 +723,24 @@ const server = http.createServer(async (req, res) => {
             },
           });
         }
+
+        // Everything else (all, users, orders, pricing, royalties) is strictly Admin-only
+        if (resource === 'users') return sendJson(res, 200, { users });
+        if (resource === 'orders') return sendJson(res, 200, { orders });
+        if (resource === 'pricing') return sendJson(res, 200, { pricing });
+        if (resource === 'royalties') return sendJson(res, 200, { royalties });
         return sendJson(res, 200, { users, orders, coupons, pricing, royalties });
       }
 
       if (req.method === 'POST') {
+        if (!enforceRateLimit(req, res, 'panel-write', 40)) return;
         const body = await readBody(req);
         const { resource, action } = body;
+        // Only customer order creation is allowed for regular authenticated users;
+        // all user management, coupon management, pricing, and order status updates require Admin!
+        const isCustomerOrderCreate = resource === 'orders' && action !== 'update-status';
+        const auth = await requireAuth(req, res, !isCustomerOrderCreate);
+        if (!auth) return;
         const pgOn = isPostgresActive();
 
         if (resource === 'users') {
@@ -715,9 +813,9 @@ const server = http.createServer(async (req, res) => {
           }
           const newOrder = {
             id: `ORD-${Date.now().toString().slice(-6)}`,
-            userId: body.userId ?? null,
-            customerEmail: body.customerEmail || 'guest@wavie.store',
-            customerName: body.customerName || 'Guest Customer',
+            userId: auth.userId,
+            customerEmail: auth.email || body.customerEmail || 'guest@wavie.store',
+            customerName: body.customerName || 'Wavie Customer',
             items: body.items ?? [],
             total: Number(body.total) || 0,
             shippingCost: Number(body.shippingCost) || 0,
@@ -901,7 +999,8 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     sendJson(res, 500, { error: err instanceof Error ? err.message : 'Server error' });
   }
-});
+  });
+}
 
 async function startServer() {
   if (hasDatabaseUrl()) {
@@ -924,10 +1023,15 @@ async function startServer() {
     );
   }
 
+  const server = createWavieServer();
   server.listen(PORT, '0.0.0.0', () => {
     const mode = isPostgresActive() ? 'PostgreSQL (persistent)' : 'local-file (dev only)';
     console.log(`[Wavie API] Listening on http://0.0.0.0:${PORT} · storage=${mode}`);
   });
 }
 
-startServer();
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isDirectRun) {
+  startServer();
+}
