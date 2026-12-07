@@ -388,7 +388,17 @@ export async function renderHoodieToPngBase64(params: {
     ctx.restore();
   }
 
-  // 3. Render Unified Layers in EXACT bottom-to-top Z-Order (skipping hidden layers)
+  // 2.5. Realistic Fabric Folds, Seams & Drawstrings (underneath user prints/text/drawings)
+  const shadeImg = await loadBrowserImage(
+    params.position === 'front'
+      ? '/mockups/hoodie-front-shade.png'
+      : '/mockups/hoodie-back-shade.png'
+  );
+  if (shadeImg) {
+    ctx.drawImage(shadeImg, 0, 0, size, size);
+  }
+
+  // 3. Render Unified Layers in EXACT bottom-to-top Z-Order ON TOP of drawstrings (skipping hidden layers)
   if (params.layers && params.layers.length > 0) {
     for (const layer of params.layers) {
       if (!layer.visible) continue;
@@ -418,16 +428,6 @@ export async function renderHoodieToPngBase64(params: {
   );
   if (cutoutImg) {
     ctx.drawImage(cutoutImg, 0, 0, size, size);
-  }
-
-  // 7. Realistic Fabric Folds & Shadows ON TOP
-  const shadeImg = await loadBrowserImage(
-    params.position === 'front'
-      ? '/mockups/hoodie-front-shade.png'
-      : '/mockups/hoodie-back-shade.png'
-  );
-  if (shadeImg) {
-    ctx.drawImage(shadeImg, 0, 0, size, size);
   }
 
   try {

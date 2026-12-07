@@ -1368,7 +1368,20 @@ export default function CustomHoodieStudioScreen() {
           </View>
         ) : null}
 
-        {/* UNIFIED LAYER STACK — Rendered in EXACT bottom-to-top Z-Order! */}
+        {/* Realistic Cotton Folds, Seams & Drawstrings (underneath user prints/text/drawings) */}
+        <View pointerEvents="none" style={{ position: 'absolute', width: '100%', height: '100%' }}>
+          <Image
+            source={
+              position === 'front'
+                ? require('../../../assets/images/mockup/hoodie-front-shade.png')
+                : require('../../../assets/images/mockup/hoodie-back-shade.png')
+            }
+            style={{ width: '100%', height: '100%' }}
+            contentFit="cover"
+          />
+        </View>
+
+        {/* UNIFIED LAYER STACK — Rendered in EXACT bottom-to-top Z-Order ON TOP of drawstrings! */}
         {layers.map((layer) => {
           if (!layer.visible) return null;
 
@@ -1536,19 +1549,6 @@ export default function CustomHoodieStudioScreen() {
               position === 'front'
                 ? require('../../../assets/images/mockup/hoodie-front-cutout.png')
                 : require('../../../assets/images/mockup/hoodie-back-cutout.png')
-            }
-            style={{ width: '100%', height: '100%' }}
-            contentFit="cover"
-          />
-        </View>
-
-        {/* Realistic Cotton Folds, Seams & Shadows ON TOP */}
-        <View pointerEvents="none" style={{ position: 'absolute', width: '100%', height: '100%' }}>
-          <Image
-            source={
-              position === 'front'
-                ? require('../../../assets/images/mockup/hoodie-front-shade.png')
-                : require('../../../assets/images/mockup/hoodie-back-shade.png')
             }
             style={{ width: '100%', height: '100%' }}
             contentFit="cover"

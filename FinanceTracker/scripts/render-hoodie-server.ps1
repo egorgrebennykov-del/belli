@@ -40,7 +40,17 @@ if ($spec.color_mode -eq 'gradient' -and $spec.secondary_hex) {
   $g.Clear($c1)
 }
 
-# 2. Render unified layers (photos, brush strokes, text)
+# 1.5. Shade overlay (folds, seams & drawstrings) underneath user prints/text/drawings
+$side = if ($spec.print_side -eq 'back') { 'back' } else { 'front' }
+$cutoutPath = Join-Path $MockupsDir "hoodie-$side-cutout.png"
+$shadePath  = Join-Path $MockupsDir "hoodie-$side-shade.png"
+if (Test-Path $shadePath) {
+  $si = [System.Drawing.Image]::FromFile($shadePath)
+  $g.DrawImage($si, 0, 0, $W, $H)
+  $si.Dispose()
+}
+
+# 2. Render unified layers (photos, brush strokes, text) ON TOP of drawstrings
 $layers = $spec.layers
 if ($layers) {
   foreach ($layer in $layers) {
@@ -129,19 +139,11 @@ if ($layers) {
   }
 }
 
-# 3. Cutout & Shade overlays (100% edge-to-edge)
-$side = if ($spec.print_side -eq 'back') { 'back' } else { 'front' }
-$cutoutPath = Join-Path $MockupsDir "hoodie-$side-cutout.png"
-$shadePath  = Join-Path $MockupsDir "hoodie-$side-shade.png"
+# 3. Cutout overlay (clips everything strictly to the hoodie silhouette)
 if (Test-Path $cutoutPath) {
   $ci = [System.Drawing.Image]::FromFile($cutoutPath)
   $g.DrawImage($ci, 0, 0, $W, $H)
   $ci.Dispose()
-}
-if (Test-Path $shadePath) {
-  $si = [System.Drawing.Image]::FromFile($shadePath)
-  $g.DrawImage($si, 0, 0, $W, $H)
-  $si.Dispose()
 }
 
 $g.Dispose()
