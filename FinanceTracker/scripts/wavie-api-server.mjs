@@ -487,7 +487,7 @@ const server = http.createServer(async (req, res) => {
           if (fs.existsSync(hoodieOutPath)) {
             hoodieBase64Clean = fs.readFileSync(hoodieOutPath).toString('base64');
           } else {
-            hoodiePublicPath = `/mockups/hoodie-${specData.print_side}-cutout.png`;
+            hoodiePublicPath = `/mockups/hoodie-${specData.print_side}-dark.png`;
           }
         }
 

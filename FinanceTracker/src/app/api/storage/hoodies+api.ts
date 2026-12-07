@@ -49,8 +49,12 @@ export async function POST(request: Request) {
 
     const designId = `custom-${Date.now()}`;
     const printSide = body.print_side === 'back' ? 'back' : 'front';
+    const r = typeof body.primary_r === 'number' ? body.primary_r : 20;
+    const g = typeof body.primary_g === 'number' ? body.primary_g : 20;
+    const b = typeof body.primary_b === 'number' ? body.primary_b : 24;
+    const isLight = 0.299 * r + 0.587 * g + 0.114 * b > 165;
 
-    let imageValue = `/mockups/hoodie-${printSide}-cutout.png`;
+    let imageValue = `/mockups/hoodie-${printSide}-${isLight ? 'light' : 'dark'}.png`;
     if (typeof body.hoodieImageBase64 === 'string' && body.hoodieImageBase64.trim()) {
       imageValue = body.hoodieImageBase64.startsWith('data:')
         ? body.hoodieImageBase64

@@ -106,7 +106,7 @@ const DEFAULT_PRODUCTS: CloudProduct[] = [
     stock: 15,
     description:
       'Creator Hoodie by @test_vip_1 (10% royalty). All sizes (XS–XXL), front, Solid #141418.',
-    image: '/mockups/hoodie-front-cutout.png',
+    image: '/mockups/hoodie-front-dark.png',
     featured: true,
     color_mode: 'solid',
     primary_hex: '#141418',
@@ -137,7 +137,7 @@ const DEFAULT_PRODUCTS: CloudProduct[] = [
     stock: 12,
     description:
       'Creator Hoodie by @mia_street (10% royalty). All sizes (XS–XXL), back, Solid #F4F4F6.',
-    image: '/mockups/hoodie-back-cutout.png',
+    image: '/mockups/hoodie-back-light.png',
     featured: true,
     color_mode: 'solid',
     primary_hex: '#F4F4F6',
@@ -267,7 +267,7 @@ export function getCloudStore(): WavieCloudStore {
 }
 
 export function resolveOriginUrl(pathOrUrl: string | null | undefined, origin: string): string {
-  if (!pathOrUrl) return `${origin}/mockups/hoodie-front-cutout.png`;
+  if (!pathOrUrl) return `${origin}/mockups/hoodie-front-dark.png`;
   if (pathOrUrl.startsWith('/')) return `${origin}${pathOrUrl}`;
   return pathOrUrl;
 }
