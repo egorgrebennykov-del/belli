@@ -6,8 +6,8 @@
 
 ## Android APK Download & Cloud Deployment
 
-- **Direct APK Download:** [Download Wavie Android APK (v1.0.0)](https://expo.dev/artifacts/eas/tYro9eQ_vh08g7QxpXRLJegjE44u129y0cj52z_pFkI.apk)
-- **EAS Build Page:** [View EAS Build (`5fc3149b-8869-4ba3-ad4a-d550e52b742e`)](https://expo.dev/accounts/egor08/projects/wavie/builds/5fc3149b-8869-4ba3-ad4a-d550e52b742e)
+- **Direct APK Download:** [Download Wavie Android APK (v1.0.0)](https://expo.dev/artifacts/eas/emOSBu2bfR7P7LTY_ay-pW5KhYADUe1ss7J1wOf56Nc.apk)
+- **EAS Build Page:** [View EAS Build (`33db2a83-9636-40fd-8381-3394c8a68e04`)](https://expo.dev/accounts/egor08/projects/wavie/builds/33db2a83-9636-40fd-8381-3394c8a68e04)
 - **Live Cloud Web & API (EAS Hosting):** [https://wavie.expo.app](https://wavie.expo.app) (`GET /api/health` verified)
 - **Package ID:** `com.egorgrebennykov.wavie` · **Profile:** `preview` (`internal`, `buildType: apk`, `EXPO_PUBLIC_WAVIE_API_URL=https://wavie.expo.app`)
 
