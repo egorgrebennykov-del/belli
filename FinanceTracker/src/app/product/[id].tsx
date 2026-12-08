@@ -19,8 +19,7 @@ export default function ProductDetailsScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user, accessToken, isAuthenticated, isPrivileged, biometricsEnabled, authenticateWithBiometrics } =
-    useAuth();
+  const { user, accessToken, isAuthenticated, isPrivileged } = useAuth();
   const { favoriteIds, toggleFavorite, addToBag } = useBag();
 
   const [selectedSize, setSelectedSize] = useState<string>('M');
@@ -54,11 +53,6 @@ export default function ProductDetailsScreen() {
   });
 
   const handleDelete = async () => {
-    if (biometricsEnabled) {
-      const ok = await authenticateWithBiometrics();
-      if (!ok) return;
-    }
-
     Alert.alert('Remove Piece', `Remove "${product?.title}" from Nhost database?`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => deleteMutation.mutate() },

@@ -62,7 +62,7 @@ Configured via [`render.yaml`](./render.yaml) (secrets marked `sync: false`, nev
 - **Guest (Not Authenticated):**
   - Only the `(auth)` stack is accessible — **Login** (`/(auth)/login`) and **Register** (`/(auth)/register`). Strict `<Stack.Protected guard={isAuthenticated}>` guards block access to internal screens without an active session.
 - **Authenticated User (`status: 'user'`):**
-  - Main tabs (`/(tabs)`): **Hoodies** (2-column Marketplace), **Design** (Interactive Hoodie Studio), **Bag** (Shopping Bag + Promo Coupons + Order Submission), and **Wavie Club** (Profile, Biometric Action Lock, Creator Wallet & Royalties).
+  - Main tabs (`/(tabs)`): **Hoodies** (2-column Marketplace), **Design** (Interactive Hoodie Studio), **Bag** (Shopping Bag + Promo Coupons + Order Submission), and **Wavie Club** (Profile, Creator Wallet & Royalties).
   - Details & CRUD screens: **Piece Details** (`/product/[id]`), **Collection Lookbook** (`/collection/[slug]` via the category pill on Piece Details), **New Hoodie** (`/product/manage`), and **Edit Piece** (`/product/edit/[id]`).
 - **Privileged User (`status: 'privileged'`, roles: `VIP`, `Admin`, `Developer`):**
   - Full access to the **Privileged Control Panel** (`/privileged`) with 6 tabs: **Users**, **Privileged**, **Products**, **Orders**, **Coupons**, and **Pricing €**.
@@ -91,11 +91,10 @@ Configured via [`render.yaml`](./render.yaml) (secrets marked `sync: false`, nev
 
 ### 7. Forms & Validation
 - **Forms:** Login, Registration, Product Create/Edit, Custom Hoodie Studio (Publish/Order), Shopping Bag (Promo Codes), and Privileged Panel forms.
-- **Non-Text Inputs:** `@react-native-community/slider` (RGB, brush size/opacity, scale/rotation, price), `Switch` (Biometric Action Lock, Featured toggle, VAT toggles), custom segmented pickers, and interactive touch/mouse drawing canvas.
+- **Non-Text Inputs:** `@react-native-community/slider` (RGB, brush size/opacity, scale/rotation, price), `Switch` (Featured toggle, VAT toggles), custom segmented pickers, and interactive touch/mouse drawing canvas.
 - **Validation (`FinanceTracker/src/utils/validation.ts`):** Email (required + regex), Password (required + min 9 chars + letters & numbers + confirmation match), Studio Hoodie Name (required + 3–60 chars + alphanumeric) & Retail Price (required + numeric + 15–500 €), and Product Form rules.
 - **Keyboard & Safe Area:** `KeyboardAvoidingView`, `ScrollView` (`keyboardShouldPersistTaps="handled"`), `SafeAreaView`, and `StatusBar`.
 
 ### 8. Native Device Features
 - **Camera & Photo Library (`expo-image-picker`):** Upload multiple custom photos onto hoodies in Studio, update profile avatar via camera/gallery, and attach garment images (configured with iOS `infoPlist` and Android `CAMERA` / `READ_MEDIA_IMAGES` permissions in `app.json`).
-- **Biometrics (`expo-local-authentication`):** Face ID / Fingerprint **Biometric Action Lock** toggle in Profile (`Wavie Club`) to guard destructive actions such as deleting published hoodies.
 - **Haptics (`expo-haptics`):** Tactile feedback on interactions and favorites.

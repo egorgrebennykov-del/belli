@@ -13,11 +13,17 @@ import {
   nhostUpdateProduct,
   isUuid,
 } from '@/utils/nhost-cloud-db';
+import { CREATOR_HOODIE_PRICE_EUR } from '@/utils/pricing';
 
 function extractBearer(request: Request): string | null {
   const h = request.headers.get('authorization') || request.headers.get('Authorization');
   const m = h?.match(/^Bearer\s+(.+)$/i);
   return m ? m[1].trim() : null;
+}
+
+function withFixedCreatorPrice(product: CloudProduct): CloudProduct {
+  if (!product.creator_id && product.is_community_design !== true) return product;
+  return { ...product, price: CREATOR_HOODIE_PRICE_EUR };
 }
 
 export function OPTIONS() {
@@ -39,7 +45,7 @@ export async function GET(request: Request) {
         if (!dbSingle.data.products_by_pk) {
           return Response.json({ product: null }, { status: 404, headers: CORS_HEADERS });
         }
-        const p = dbSingle.data.products_by_pk;
+        const p = withFixedCreatorPrice(dbSingle.data.products_by_pk);
         return Response.json(
           { product: { ...p, image: resolveOriginUrl(p.image, origin) }, storage: 'nhost-postgres' },
           { headers: CORS_HEADERS }
@@ -54,10 +60,10 @@ export async function GET(request: Request) {
     } else if (!singleId) {
       const dbList = await nhostListProducts(bearer);
       if (dbList.ok) {
-        const products = (dbList.data.products || []).map((p) => ({
-          ...p,
-          image: resolveOriginUrl(p.image, origin),
-        }));
+        const products = (dbList.data.products || []).map((p) => {
+          const pricedProduct = withFixedCreatorPrice(p);
+          return { ...pricedProduct, image: resolveOriginUrl(pricedProduct.image, origin) };
+        });
         return Response.json({ products, storage: 'nhost-postgres' }, { headers: CORS_HEADERS });
       }
       if (!dbList.missingTable) {
@@ -75,14 +81,23 @@ export async function GET(request: Request) {
         return Response.json({ product: null }, { status: 404, headers: CORS_HEADERS });
       }
       return Response.json(
-        { product: { ...found, image: resolveOriginUrl(found.image, origin) }, storage: 'edge-memory' },
+        {
+          product: {
+            ...withFixedCreatorPrice(found),
+            image: resolveOriginUrl(found.image, origin),
+          },
+          storage: 'edge-memory',
+        },
         { headers: CORS_HEADERS }
       );
     }
 
     const products = [...store.products]
       .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-      .map((p) => ({ ...p, image: resolveOriginUrl(p.image, origin) }));
+      .map((p) => {
+        const pricedProduct = withFixedCreatorPrice(p);
+        return { ...pricedProduct, image: resolveOriginUrl(pricedProduct.image, origin) };
+      });
 
     return Response.json({ products, storage: 'edge-memory' }, { headers: CORS_HEADERS });
   } catch (err) {
@@ -134,7 +149,7 @@ export async function POST(request: Request) {
       title: String(body.title || 'Custom Wavie Hoodie').trim(),
       brand: String(body.brand || 'Wavie Custom Studio'),
       category: (body.category as CloudProduct['category']) || 'Graphic',
-      price: Number(body.price) || 35,
+      price: CREATOR_HOODIE_PRICE_EUR,
       rating: 5.0,
       stock: Number(body.stock) || 10,
       description: String(body.description || ''),
@@ -260,7 +275,11 @@ export async function PATCH(request: Request) {
         ...(body.title !== undefined ? { title: String(body.title).trim() } : {}),
         ...(body.brand !== undefined ? { brand: String(body.brand).trim() } : {}),
         ...(body.category !== undefined ? { category: body.category as CloudProduct['category'] } : {}),
-        ...(body.price !== undefined ? { price: Number(body.price) } : {}),
+        ...(existing.creator_id || existing.is_community_design
+          ? { price: CREATOR_HOODIE_PRICE_EUR }
+          : body.price !== undefined
+            ? { price: Number(body.price) }
+            : {}),
         ...(body.stock !== undefined ? { stock: Number(body.stock) } : {}),
         ...(body.description !== undefined ? { description: String(body.description).trim() } : {}),
         ...(body.featured !== undefined ? { featured: Boolean(body.featured) } : {}),
@@ -309,7 +328,11 @@ export async function PATCH(request: Request) {
       ...(body.title !== undefined ? { title: String(body.title).trim() } : {}),
       ...(body.brand !== undefined ? { brand: String(body.brand).trim() } : {}),
       ...(body.category !== undefined ? { category: body.category as CloudProduct['category'] } : {}),
-      ...(body.price !== undefined ? { price: Number(body.price) } : {}),
+      ...(existing.creator_id || existing.is_community_design
+        ? { price: CREATOR_HOODIE_PRICE_EUR }
+        : body.price !== undefined
+          ? { price: Number(body.price) }
+          : {}),
       ...(body.stock !== undefined ? { stock: Number(body.stock) } : {}),
       ...(body.description !== undefined ? { description: String(body.description).trim() } : {}),
       ...(body.featured !== undefined ? { featured: Boolean(body.featured) } : {}),

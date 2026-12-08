@@ -55,7 +55,7 @@ npx expo start
 - **Guest (Not Authenticated):**
   - Only the `(auth)` stack is accessible — **Login** (`/(auth)/login`) and **Register** (`/(auth)/register`). Strict `<Stack.Protected guard={isAuthenticated}>` guards block access to internal screens without an active session.
 - **Authenticated User (`status: 'user'`):**
-  - Main tabs (`/(tabs)`): **Hoodies** (2-column Marketplace), **Design** (Interactive Hoodie Studio), **Bag** (Shopping Bag + Promo Coupons + Order Submission), and **Wavie Club** (Profile, Biometric Action Lock, Creator Wallet & Royalties).
+  - Main tabs (`/(tabs)`): **Hoodies** (2-column Marketplace), **Design** (Interactive Hoodie Studio), **Bag** (Shopping Bag + Promo Coupons + Order Submission), and **Wavie Club** (Profile, Creator Wallet & Royalties).
   - Details & CRUD screens: **Piece Details** (`/product/[id]`), **Collection Lookbook** (`/collection/[slug]` via the category pill on Piece Details), **New Hoodie** (`/product/manage`), and **Edit Piece** (`/product/edit/[id]`).
 - **Privileged User (`status: 'privileged'`, roles: `VIP`, `Admin`, `Developer`):**
   - Full access to the **Privileged Control Panel** (`/privileged`) with 6 tabs: **Users**, **Privileged**, **Products**, **Orders**, **Coupons**, and **Pricing €**.
@@ -90,5 +90,4 @@ npx expo start
 
 ### 8. Native Device Features
 - **Camera & Photo Library (`expo-image-picker`):** Upload multiple custom photos onto hoodies in Studio, update profile avatar via camera/gallery, and attach garment images (configured with iOS `infoPlist` and Android `CAMERA` / `READ_MEDIA_IMAGES` permissions in `app.json`).
-- **Biometrics (`expo-local-authentication`):** Face ID / Fingerprint **Biometric Action Lock** toggle in Profile (`Wavie Club`) to guard destructive actions such as deleting published hoodies.
 - **Haptics (`expo-haptics`):** Tactile feedback on interactions and favorites.

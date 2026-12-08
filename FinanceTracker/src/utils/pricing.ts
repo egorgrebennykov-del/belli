@@ -1,5 +1,7 @@
 export type ReserveMode = 'percent' | 'fixed';
 
+export const CREATOR_HOODIE_PRICE_EUR = 35;
+
 export interface TaxPreset {
   id: string;
   label: string;

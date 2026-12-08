@@ -12,17 +12,14 @@
       "bundleIdentifier": "com.egorgrebennykov.wavie",
       "infoPlist": {
         "NSCameraUsageDescription": "Wavie uses the camera to photograph hoodies and your profile avatar.",
-        "NSPhotoLibraryUsageDescription": "Wavie uses your photo library to upload hoodie photos and your profile avatar.",
-        "NSFaceIDUsageDescription": "Wavie uses Face ID to protect studio actions."
+        "NSPhotoLibraryUsageDescription": "Wavie uses your photo library to upload hoodie photos and your profile avatar."
       }
     },
     "android": {
       "package": "com.egorgrebennykov.wavie",
       "permissions": [
         "CAMERA",
-        "READ_MEDIA_IMAGES",
-        "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "READ_MEDIA_IMAGES"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#0B0A10",
@@ -55,12 +52,6 @@
         {
           "photosPermission": "Wavie uses your photo library to upload custom hoodie prints and your profile avatar.",
           "cameraPermission": "Wavie uses the camera to capture hoodie photos and your profile avatar."
-        }
-      ],
-      [
-        "expo-local-authentication",
-        {
-          "faceIDPermission": "Wavie uses Face ID / Biometrics to protect sensitive studio actions."
         }
       ],
       [

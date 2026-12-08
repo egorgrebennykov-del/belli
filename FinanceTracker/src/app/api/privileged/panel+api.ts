@@ -1,7 +1,14 @@
 import { authenticateCloudRequest } from '@/utils/cloud-auth';
-import { CORS_HEADERS, getCloudStore } from '@/utils/cloud-store';
+import { CloudProduct, CORS_HEADERS, getCloudStore } from '@/utils/cloud-store';
 import { CouponAction, normalizeCoupon, validateCouponForCart } from '@/utils/coupons';
-import { PricingInput } from '@/utils/pricing';
+import { isUuid, nhostGetProductById } from '@/utils/nhost-cloud-db';
+import { CREATOR_HOODIE_PRICE_EUR, PricingInput } from '@/utils/pricing';
+
+function extractBearer(request: Request): string | null {
+  const authorization = request.headers.get('authorization') || request.headers.get('Authorization');
+  const match = authorization?.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+}
 
 export function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -183,7 +190,20 @@ export async function POST(request: Request) {
         if (!pid || !Number.isInteger(qty) || qty < 1 || qty > 50) {
           return Response.json({ error: `Invalid item or quantity for "${pid}".` }, { status: 400, headers: CORS_HEADERS });
         }
-        const product = store.products.find((p) => p.id === pid);
+        let product: CloudProduct | null =
+          store.products.find((p) => p.id === pid) ?? null;
+        if (!product && isUuid(pid)) {
+          const dbProduct = await nhostGetProductById(pid, extractBearer(request));
+          if (!dbProduct.ok && !dbProduct.missingTable) {
+            return Response.json(
+              { error: `Could not load product "${pid}" from database: ${dbProduct.error}` },
+              { status: 502, headers: CORS_HEADERS }
+            );
+          }
+          if (dbProduct.ok) {
+            product = dbProduct.data.products_by_pk;
+          }
+        }
         if (!product) {
           return Response.json({ error: `Product "${pid}" does not exist.` }, { status: 400, headers: CORS_HEADERS });
         }
@@ -193,7 +213,10 @@ export async function POST(request: Request) {
             { status: 409, headers: CORS_HEADERS }
           );
         }
-        const trustedPrice = Number(Number(product.price).toFixed(2));
+        const trustedPrice =
+          product.creator_id || product.is_community_design === true
+            ? CREATOR_HOODIE_PRICE_EUR
+            : Number(Number(product.price).toFixed(2));
         itemsSubtotal = Number((itemsSubtotal + trustedPrice * qty).toFixed(2));
         verifiedItems.push({
           id: product.id,

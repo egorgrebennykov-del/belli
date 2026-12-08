@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import '@/global.css';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 import { BagProvider } from '@/context/bag-context';
 import { belliPalette } from '@/theme';

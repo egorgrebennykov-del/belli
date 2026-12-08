@@ -1,5 +1,4 @@
 import React, { createContext, use, useEffect, useState } from 'react';
-import * as LocalAuthentication from 'expo-local-authentication';
 
 import {
   nhostRefreshSession,
@@ -15,7 +14,6 @@ import { deleteSecureItem, getSecureItem, setSecureItem } from '@/services/secur
 import { isPrivilegedUser, resolveUserRoles } from '@/utils/roles';
 
 const SESSION_KEY = 'belli_nhost_session';
-const BIOMETRICS_KEY = 'belli_biometrics_enabled';
 
 /**
  * Decodes signed Nhost JWT Hasura claims for UI display only.
@@ -46,8 +44,6 @@ interface AuthContextValue {
   isHydrated: boolean;
   isAuthenticated: boolean;
   isPrivileged: boolean;
-  biometricsEnabled: boolean;
-  biometricsAvailable: boolean;
   hasRole: (role: UserRole) => boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (input: {
@@ -59,8 +55,6 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   updateDisplayName: (displayName: string) => Promise<void>;
   updateAvatar: (uri: string) => Promise<void>;
-  toggleBiometrics: (enabled: boolean) => Promise<boolean>;
-  authenticateWithBiometrics: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -68,24 +62,15 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<NhostSession | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
-  const [biometricsEnabled, setBiometricsEnabled] = useState(false);
-  const [biometricsAvailable, setBiometricsAvailable] = useState(false);
 
   useEffect(() => {
     let active = true;
 
     async function hydrate() {
       try {
-        const [rawSession, rawBio, hasHardware, isEnrolled] = await Promise.all([
-          getSecureItem(SESSION_KEY),
-          getSecureItem(BIOMETRICS_KEY),
-          LocalAuthentication.hasHardwareAsync().catch(() => false),
-          LocalAuthentication.isEnrolledAsync().catch(() => false),
-        ]);
+        const rawSession = await getSecureItem(SESSION_KEY);
 
         if (!active) return;
-        setBiometricsAvailable(Boolean(hasHardware && isEnrolled));
-        setBiometricsEnabled(rawBio === 'true');
 
         if (rawSession) {
           const parsed = JSON.parse(rawSession) as NhostSession;
@@ -214,29 +199,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return resolvedRoles.includes(role);
   };
 
-  const authenticateWithBiometrics = async (): Promise<boolean> => {
-    try {
-      const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Unlock Wavie Studio',
-        cancelLabel: 'Cancel',
-        fallbackLabel: 'Use Passcode',
-      });
-      return result.success;
-    } catch {
-      return false;
-    }
-  };
-
-  const toggleBiometrics = async (enabled: boolean): Promise<boolean> => {
-    if (enabled) {
-      const ok = await authenticateWithBiometrics();
-      if (!ok) return false;
-    }
-    setBiometricsEnabled(enabled);
-    await setSecureItem(BIOMETRICS_KEY, enabled ? 'true' : 'false');
-    return true;
-  };
-
   return (
     <AuthContext
       value={{
@@ -245,16 +207,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isHydrated,
         isAuthenticated: Boolean(session?.accessToken),
         isPrivileged: isPrivilegedUser(session?.user),
-        biometricsEnabled,
-        biometricsAvailable,
         hasRole,
         login,
         register,
         logout,
         updateDisplayName,
         updateAvatar,
-        toggleBiometrics,
-        authenticateWithBiometrics,
       }}>
       {children}
     </AuthContext>
