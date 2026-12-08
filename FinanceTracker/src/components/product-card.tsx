@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import { Link } from 'expo-router';
+import { useRouter } from 'expo-router';
 
 import { BoutiqueProduct } from '@/services/nhost';
 import { radius, spacing, typography, useBelliColors } from '@/theme';
@@ -17,15 +17,20 @@ export function ProductCard({
   onToggleFavorite: (id: string) => void;
 }) {
   const colors = useBelliColors();
+  const router = useRouter();
+
+  const openProduct = () => {
+    if (process.env.EXPO_OS === 'ios') {
+      Haptics.selectionAsync().catch(() => {});
+    }
+    router.push({ pathname: '/product/[id]', params: { id: String(product.id) } });
+  };
 
   return (
-    <Link
-      href={{
-        pathname: '/product/[id]',
-        params: { id: product.id },
-      }}
-      asChild>
       <Pressable
+        onPress={openProduct}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${product.title}`}
         style={({ pressed }) => ({
           width: '100%',
           backgroundColor: colors.surface,
@@ -132,6 +137,5 @@ export function ProductCard({
           </View>
         </View>
       </Pressable>
-    </Link>
   );
 }
