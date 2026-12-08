@@ -5,6 +5,19 @@ import {
   getCloudStore,
   resolveOriginUrl,
 } from '@/utils/cloud-store';
+import {
+  nhostDeleteProduct,
+  nhostGetProductById,
+  nhostInsertProduct,
+  nhostListProducts,
+  nhostUpdateProduct,
+} from '@/utils/nhost-cloud-db';
+
+function extractBearer(request: Request): string | null {
+  const h = request.headers.get('authorization') || request.headers.get('Authorization');
+  const m = h?.match(/^Bearer\s+(.+)$/i);
+  return m ? m[1].trim() : null;
+}
 
 export function OPTIONS() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -15,15 +28,44 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const origin = url.origin;
     const singleId = url.searchParams.get('id');
+    const bearer = extractBearer(request);
     const store = getCloudStore();
 
+    // 1. Try persistent Nhost PostgreSQL via GraphQL first
+    if (singleId) {
+      const dbSingle = await nhostGetProductById(singleId, bearer);
+      if (dbSingle.ok) {
+        if (!dbSingle.data.products_by_pk) {
+          return Response.json({ product: null }, { status: 404, headers: CORS_HEADERS });
+        }
+        const p = dbSingle.data.products_by_pk;
+        return Response.json(
+          { product: { ...p, image: resolveOriginUrl(p.image, origin) }, storage: 'nhost-postgres' },
+          { headers: CORS_HEADERS }
+        );
+      }
+      if (!dbSingle.missingTable) {
+        // Fallback only if table isn't tracked yet; otherwise fall through to warm store
+      }
+    } else {
+      const dbList = await nhostListProducts(bearer);
+      if (dbList.ok) {
+        const products = (dbList.data.products || []).map((p) => ({
+          ...p,
+          image: resolveOriginUrl(p.image, origin),
+        }));
+        return Response.json({ products, storage: 'nhost-postgres' }, { headers: CORS_HEADERS });
+      }
+    }
+
+    // 2. Fallback to warm cloud store if Nhost products table isn't tracked yet
     if (singleId) {
       const found = store.products.find((p) => p.id === singleId);
       if (!found) {
         return Response.json({ product: null }, { status: 404, headers: CORS_HEADERS });
       }
       return Response.json(
-        { product: { ...found, image: resolveOriginUrl(found.image, origin) } },
+        { product: { ...found, image: resolveOriginUrl(found.image, origin) }, storage: 'edge-memory' },
         { headers: CORS_HEADERS }
       );
     }
@@ -32,7 +74,7 @@ export async function GET(request: Request) {
       .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
       .map((p) => ({ ...p, image: resolveOriginUrl(p.image, origin) }));
 
-    return Response.json({ products }, { headers: CORS_HEADERS });
+    return Response.json({ products, storage: 'edge-memory' }, { headers: CORS_HEADERS });
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : 'Storage read error' },
@@ -50,6 +92,7 @@ export async function POST(request: Request) {
     if (!authRes.ok) {
       return Response.json({ error: authRes.error }, { status: authRes.status, headers: CORS_HEADERS });
     }
+    const bearer = extractBearer(request)!;
     const body = (await request.json()) as Record<string, unknown>;
 
     const designId = `custom-${Date.now()}`;
@@ -90,9 +133,9 @@ export async function POST(request: Request) {
       featured: body.featured !== false,
       color_mode: body.color_mode === 'gradient' ? 'gradient' : 'solid',
       primary_hex: typeof body.primary_hex === 'string' ? body.primary_hex : '#141418',
-      primary_r: typeof body.primary_r === 'number' ? body.primary_r : undefined,
-      primary_g: typeof body.primary_g === 'number' ? body.primary_g : undefined,
-      primary_b: typeof body.primary_b === 'number' ? body.primary_b : undefined,
+      primary_r: typeof body.primary_r === 'number' ? body.primary_r : 20,
+      primary_g: typeof body.primary_g === 'number' ? body.primary_g : 20,
+      primary_b: typeof body.primary_b === 'number' ? body.primary_b : 24,
       secondary_hex: typeof body.secondary_hex === 'string' ? body.secondary_hex : null,
       secondary_r: typeof body.secondary_r === 'number' ? body.secondary_r : null,
       secondary_g: typeof body.secondary_g === 'number' ? body.secondary_g : null,
@@ -120,6 +163,20 @@ export async function POST(request: Request) {
       created_at: new Date().toISOString(),
     };
 
+    // Persist permanently to Nhost PostgreSQL via GraphQL
+    const dbRes = await nhostInsertProduct(record, bearer);
+    if (dbRes.ok && dbRes.data.insert_products_one) {
+      const saved = dbRes.data.insert_products_one;
+      return Response.json(
+        {
+          product: { ...saved, image: resolveOriginUrl(saved.image, origin) },
+          storageFolder: `nhost-postgres/${saved.id}`,
+        },
+        { status: 201, headers: CORS_HEADERS }
+      );
+    }
+
+    // Fallback to warm cloud store if Nhost products table isn't tracked yet
     store.products.unshift(record);
     return Response.json(
       {
@@ -145,11 +202,59 @@ export async function PATCH(request: Request) {
     if (!authRes.ok) {
       return Response.json({ error: authRes.error }, { status: authRes.status, headers: CORS_HEADERS });
     }
+    const bearer = extractBearer(request)!;
     const body = (await request.json()) as Record<string, unknown>;
     const id = url.searchParams.get('id') || String(body.id || '');
     if (!id) {
       return Response.json({ error: 'Valid hoodie id is required' }, { status: 400, headers: CORS_HEADERS });
     }
+
+    // Try Nhost PostgreSQL first
+    const dbExisting = await nhostGetProductById(id, bearer);
+    if (dbExisting.ok) {
+      const existing = dbExisting.data.products_by_pk;
+      if (!existing) {
+        return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
+      }
+      if (!authRes.auth.isAdmin && (!existing.creator_id || existing.creator_id !== authRes.auth.userId)) {
+        return Response.json(
+          { error: 'Forbidden: you can only edit your own hoodies.' },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+      if (
+        !authRes.auth.isAdmin &&
+        ((body.creator_id !== undefined && String(body.creator_id) !== String(existing.creator_id ?? '')) ||
+          (body.royalty_percent !== undefined &&
+            Number(body.royalty_percent) !== Number(existing.royalty_percent ?? 0)))
+      ) {
+        return Response.json(
+          { error: 'Forbidden: creator_id and royalty_percent cannot be modified.' },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+      const patch: Partial<CloudProduct> = {
+        ...(body.title !== undefined ? { title: String(body.title).trim() } : {}),
+        ...(body.brand !== undefined ? { brand: String(body.brand).trim() } : {}),
+        ...(body.category !== undefined ? { category: body.category as CloudProduct['category'] } : {}),
+        ...(body.price !== undefined ? { price: Number(body.price) } : {}),
+        ...(body.stock !== undefined ? { stock: Number(body.stock) } : {}),
+        ...(body.description !== undefined ? { description: String(body.description).trim() } : {}),
+        ...(body.featured !== undefined ? { featured: Boolean(body.featured) } : {}),
+        ...(body.image !== undefined && body.image ? { image: String(body.image) } : {}),
+        updated_at: new Date().toISOString(),
+      };
+      const dbUpd = await nhostUpdateProduct(id, patch, bearer);
+      if (dbUpd.ok && dbUpd.data.update_products_by_pk) {
+        const updated = dbUpd.data.update_products_by_pk;
+        return Response.json(
+          { product: { ...updated, image: resolveOriginUrl(updated.image, origin) } },
+          { headers: CORS_HEADERS }
+        );
+      }
+    }
+
+    // Fallback to warm cloud store
     const idx = store.products.findIndex((p) => p.id === id);
     if (idx < 0) {
       return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
@@ -207,10 +312,29 @@ export async function DELETE(request: Request) {
     if (!authRes.ok) {
       return Response.json({ error: authRes.error }, { status: authRes.status, headers: CORS_HEADERS });
     }
+    const bearer = extractBearer(request)!;
     const id = url.searchParams.get('id');
     if (!id) {
       return Response.json({ error: 'Invalid hoodie id' }, { status: 400, headers: CORS_HEADERS });
     }
+
+    // Try Nhost PostgreSQL first
+    const dbExisting = await nhostGetProductById(id, bearer);
+    if (dbExisting.ok) {
+      const existing = dbExisting.data.products_by_pk;
+      if (!existing) {
+        return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
+      }
+      if (!authRes.auth.isAdmin && (!existing.creator_id || existing.creator_id !== authRes.auth.userId)) {
+        return Response.json(
+          { error: 'Forbidden: you can only delete your own hoodies.' },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+      await nhostDeleteProduct(id, bearer);
+      return Response.json({ deleted: true }, { headers: CORS_HEADERS });
+    }
+
     const existing = store.products.find((p) => p.id === id);
     if (!existing) {
       return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
