@@ -732,7 +732,7 @@ export default function PrivilegedPanelScreen() {
                         </Text>
                       </Pressable>
                     </Link>
-                    {item.id.startsWith('custom-') ? (
+                    {!item.id.startsWith('hoodie-') ? (
                       <Pressable
                         onPress={async () => {
                           await deleteStoredHoodie(item.id);

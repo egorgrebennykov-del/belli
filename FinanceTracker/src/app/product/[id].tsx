@@ -38,7 +38,7 @@ export default function ProductDetailsScreen() {
 
   const deleteMutation = useMutation({
     mutationFn: () => {
-      if (String(id).startsWith('custom-')) {
+      if (!String(id).startsWith('hoodie-')) {
         return deleteStoredHoodie(String(id));
       }
       if (!accessToken) throw new Error('Authentication required');

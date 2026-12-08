@@ -102,7 +102,7 @@ export function ProductForm({
       if (!initialProduct) {
         throw new Error('Missing product to update.');
       }
-      if (initialProduct.id.startsWith('custom-')) {
+      if (!initialProduct.id.startsWith('hoodie-')) {
         return updateStoredHoodie(initialProduct.id, payload);
       }
       if (!accessToken) {

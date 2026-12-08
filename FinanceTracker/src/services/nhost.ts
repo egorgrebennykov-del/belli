@@ -300,8 +300,9 @@ export async function fetchNhostProductById(
     return WAVIE_HOODIES.find((item) => item.id === id) ?? null;
   }
 
-  if (id.startsWith('custom-')) {
-    const stored = await fetchStoredHoodieById(id);
+  // All Wavie hoodies (legacy `custom-*` ids and persistent Nhost uuid ids) are served by the cloud storage API
+  {
+    const stored = await fetchStoredHoodieById(id).catch(() => null);
     if (stored) return stored;
   }
 

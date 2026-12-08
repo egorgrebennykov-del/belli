@@ -11,6 +11,7 @@ import {
   nhostInsertProduct,
   nhostListProducts,
   nhostUpdateProduct,
+  isUuid,
 } from '@/utils/nhost-cloud-db';
 
 function extractBearer(request: Request): string | null {
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
     const store = getCloudStore();
 
     // 1. Try persistent Nhost PostgreSQL via GraphQL first
-    if (singleId) {
+    if (singleId && isUuid(singleId)) {
       const dbSingle = await nhostGetProductById(singleId, bearer);
       if (dbSingle.ok) {
         if (!dbSingle.data.products_by_pk) {
@@ -44,10 +45,7 @@ export async function GET(request: Request) {
           { headers: CORS_HEADERS }
         );
       }
-      if (!dbSingle.missingTable) {
-        // Fallback only if table isn't tracked yet; otherwise fall through to warm store
-      }
-    } else {
+    } else if (!singleId) {
       const dbList = await nhostListProducts(bearer);
       if (dbList.ok) {
         const products = (dbList.data.products || []).map((p) => ({
@@ -164,7 +162,7 @@ export async function POST(request: Request) {
     };
 
     // Persist permanently to Nhost PostgreSQL via GraphQL
-    const dbRes = await nhostInsertProduct(record, bearer);
+    const dbRes = await nhostInsertProduct(record, bearer, authRes.auth.userId);
     if (dbRes.ok && dbRes.data.insert_products_one) {
       const saved = dbRes.data.insert_products_one;
       return Response.json(
@@ -173,6 +171,13 @@ export async function POST(request: Request) {
           storageFolder: `nhost-postgres/${saved.id}`,
         },
         { status: 201, headers: CORS_HEADERS }
+      );
+    }
+    if (!dbRes.ok && !dbRes.missingTable) {
+      // Don't silently save to ephemeral memory: the hoodie would disappear on the next deploy.
+      return Response.json(
+        { error: `Could not save hoodie to database: ${dbRes.error}` },
+        { status: 502, headers: CORS_HEADERS }
       );
     }
 
@@ -210,8 +215,8 @@ export async function PATCH(request: Request) {
     }
 
     // Try Nhost PostgreSQL first
-    const dbExisting = await nhostGetProductById(id, bearer);
-    if (dbExisting.ok) {
+    const dbExisting = isUuid(id) ? await nhostGetProductById(id, bearer) : null;
+    if (dbExisting?.ok) {
       const existing = dbExisting.data.products_by_pk;
       if (!existing) {
         return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
@@ -252,6 +257,10 @@ export async function PATCH(request: Request) {
           { headers: CORS_HEADERS }
         );
       }
+      return Response.json(
+        { error: dbUpd.ok ? 'Update not permitted' : dbUpd.error },
+        { status: 502, headers: CORS_HEADERS }
+      );
     }
 
     // Fallback to warm cloud store
@@ -319,8 +328,8 @@ export async function DELETE(request: Request) {
     }
 
     // Try Nhost PostgreSQL first
-    const dbExisting = await nhostGetProductById(id, bearer);
-    if (dbExisting.ok) {
+    const dbExisting = isUuid(id) ? await nhostGetProductById(id, bearer) : null;
+    if (dbExisting?.ok) {
       const existing = dbExisting.data.products_by_pk;
       if (!existing) {
         return Response.json({ error: 'Hoodie not found' }, { status: 404, headers: CORS_HEADERS });
@@ -331,7 +340,13 @@ export async function DELETE(request: Request) {
           { status: 403, headers: CORS_HEADERS }
         );
       }
-      await nhostDeleteProduct(id, bearer);
+      const del = await nhostDeleteProduct(id, bearer);
+      if (!del.ok || !del.data.delete_products_by_pk) {
+        return Response.json(
+          { error: del.ok ? 'Delete not permitted' : del.error },
+          { status: 502, headers: CORS_HEADERS }
+        );
+      }
       return Response.json({ deleted: true }, { headers: CORS_HEADERS });
     }
 
