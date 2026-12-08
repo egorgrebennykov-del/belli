@@ -17,7 +17,7 @@ export default function CollectionScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const { accessToken } = useAuth();
-  const { favoriteIds, toggleFavorite } = useBag();
+  const { favoriteIds, toggleFavorite, addToBag } = useBag();
 
   const {
     data: products = [],
@@ -89,6 +89,7 @@ export default function CollectionScreen() {
                 product={item}
                 isFavorite={favoriteIds.includes(item.id)}
                 onToggleFavorite={toggleFavorite}
+                onAddToBag={addToBag}
               />
             </View>
           )}

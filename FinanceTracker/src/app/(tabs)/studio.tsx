@@ -117,6 +117,7 @@ const STARTER_PHOTOS = [
 
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'] as const;
 const GRADIENT_ANGLES = [0, 45, 90, 135, 180] as const;
+const DESCRIPTION_MAX = 500;
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace('#', '').trim();
@@ -278,6 +279,7 @@ export default function CustomHoodieStudioScreen() {
   const [title, setTitle] = useState('My Custom Wavie Hoodie');
   const [selectedSize, setSelectedSize] = useState<string>('M');
   const [retailPrice, setRetailPrice] = useState<string>('35');
+  const [hoodieDescription, setHoodieDescription] = useState('');
   const royaltyPercent = 10;
   const [syncError, setSyncError] = useState<string | null>(null);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
@@ -962,10 +964,14 @@ export default function CustomHoodieStudioScreen() {
           ? `Gradient ${customHex} → ${gradientEndHex} (${gradientAngle}°)`
           : `Solid ${customHex} RGB(${pRgb.r},${pRgb.g},${pRgb.b})`;
 
-      const description =
+      const designSummary =
         mode === 'publish'
           ? `Creator Hoodie by @${creatorUsername} (${royaltyPercent}% royalty). All sizes (XS–XXL), ${position}, ${colorSummary}. ${layers.length} custom layer(s).`
           : `Personal Custom Hoodie (${position}, ${colorSummary}). ${layers.length} custom layer(s).`;
+      const customDescription = hoodieDescription.trim();
+      const description = customDescription
+        ? `${customDescription}\n\n${designSummary}`
+        : designSummary;
 
       const saved = await saveHoodieToProjectStorage({
         title: title.trim() || 'Custom Wavie Hoodie',
@@ -2856,6 +2862,27 @@ export default function CustomHoodieStudioScreen() {
             }}
             error={publishFieldErrors.title}
           />
+
+          <View style={{ gap: 4 }}>
+            <BelliInput
+              label="Description (optional)"
+              placeholder="Tell buyers about your design: inspiration, vibe, fit..."
+              value={hoodieDescription}
+              onChangeText={setHoodieDescription}
+              multiline
+              numberOfLines={4}
+              maxLength={DESCRIPTION_MAX}
+              textAlignVertical="top"
+              style={{ minHeight: 96, paddingTop: 12 }}
+            />
+            <Text
+              style={[
+                typography.caption,
+                { color: colors.textMuted, alignSelf: 'flex-end', fontVariant: ['tabular-nums'] },
+              ]}>
+              {hoodieDescription.length}/{DESCRIPTION_MAX}
+            </Text>
+          </View>
 
           <View
             style={{

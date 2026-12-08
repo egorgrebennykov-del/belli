@@ -1,5 +1,20 @@
 [
   {
+    "id": "usr-regular-100",
+    "firstName": "regular",
+    "lastName": "",
+    "username": "regular",
+    "email": "usr-regular-100@wavie.store",
+    "status": "user",
+    "roles": [
+      "User"
+    ],
+    "balance": 30,
+    "totalEarned": 30,
+    "designsSold": 6,
+    "createdAt": "2026-12-07T20:36:48.179Z"
+  },
+  {
     "id": "test_vip_1",
     "firstName": "Test",
     "lastName": "VIP",

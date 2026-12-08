@@ -8,8 +8,9 @@
 
 ## Android APK Download & Cloud Deployment
 
-- **Direct APK Download:** [Download Wavie Android APK (v1.0.0)](https://expo.dev/artifacts/eas/emOSBu2bfR7P7LTY_ay-pW5KhYADUe1ss7J1wOf56Nc.apk)
-- **EAS Build Page:** [View EAS Build (`33db2a83-9636-40fd-8381-3394c8a68e04`)](https://expo.dev/accounts/egor08/projects/wavie/builds/33db2a83-9636-40fd-8381-3394c8a68e04)
+- **Direct APK Download:** [Download Wavie Android APK (v1.0.0, version code 2)](https://expo.dev/artifacts/eas/7eqZotY7b2iYCERU9va8f5hDZM-ETV8J5cANiScjOJM.apk)
+- **EAS Build Page:** [View EAS Build (`04b4cdb3-2eb5-46df-aa51-fc3797fdb161`)](https://expo.dev/accounts/egor08/projects/wavie/builds/04b4cdb3-2eb5-46df-aa51-fc3797fdb161)
+- The APK link downloads an installer; download and install it on an Android device to open the app.
 - **Live Cloud Web & API (EAS Hosting):** [https://wavie.expo.app](https://wavie.expo.app) (`GET /api/health` verified)
 - **Package ID:** `com.egorgrebennykov.wavie` · **Build Profile:** `preview` (`internal`, `buildType: apk`, `EXPO_PUBLIC_WAVIE_API_URL=https://wavie.expo.app`)
 
@@ -69,7 +70,7 @@ Configured via [`render.yaml`](./render.yaml) (secrets marked `sync: false`, nev
 ### 3. Authentication & Session Handling
 - **Authentication Flow:**
   1. On startup, `AuthProvider` holds the splash screen (`isHydrated = false`) while checking `expo-secure-store` for a persisted session.
-  2. Login and Registration validate input, hash passwords client-side with SHA-256 (`expo-crypto`), authenticate via Nhost Auth, and persist the session securely.
+  2. Login and Registration validate input, send credentials to Nhost Auth over HTTPS, and persist the returned session securely.
   3. On logout, `SecureStore` clears the session and `<Stack.Protected>` immediately returns the user to `/(auth)/login`.
 - **Session Persistence:**
   - Stored securely via **`expo-secure-store`** (`WHEN_UNLOCKED_THIS_DEVICE_ONLY` — never `AsyncStorage`), providing automatic login and token refresh on app restart.

@@ -23,7 +23,7 @@ export default function BoutiqueScreen() {
   const colors = useBelliColors();
   const router = useRouter();
   const { accessToken } = useAuth();
-  const { favoriteIds, toggleFavorite } = useBag();
+  const { favoriteIds, toggleFavorite, addToBag } = useBag();
 
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -186,6 +186,7 @@ export default function BoutiqueScreen() {
                 product={item}
                 isFavorite={favoriteIds.includes(item.id)}
                 onToggleFavorite={toggleFavorite}
+                onAddToBag={addToBag}
               />
             </View>
           )}

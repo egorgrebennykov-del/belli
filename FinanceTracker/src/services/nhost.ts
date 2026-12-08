@@ -1,4 +1,3 @@
-import { WAVIE_HOODIES } from '@/data/hoodies';
 import { fetchStoredHoodieById, fetchStoredHoodies } from '@/services/hoodie-storage';
 import { HoodieObjectLayer } from '@/utils/ai-designer';
 
@@ -176,6 +175,26 @@ export async function nhostSignUp(input: {
   };
 }
 
+export async function nhostUpdateDisplayName(
+  accessToken: string,
+  displayName: string
+): Promise<void> {
+  const res = await fetch(`${NHOST_AUTH_URL}/user`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ displayName: displayName.trim() }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const message = String(data?.message || data?.error || '');
+    throw new Error(message || `Could not update profile (${res.status})`);
+  }
+}
+
 export async function nhostRefreshSession(refreshToken: string): Promise<NhostSession> {
   const data = await authRequest<{
     accessToken: string;
@@ -293,37 +312,10 @@ export async function fetchNhostProducts(
 }
 
 export async function fetchNhostProductById(
-  accessToken: string | undefined,
+  _accessToken: string | undefined,
   id: string
 ): Promise<BoutiqueProduct | null> {
-  if (id.startsWith('hoodie-')) {
-    return WAVIE_HOODIES.find((item) => item.id === id) ?? null;
-  }
-
-  // All Wavie hoodies (legacy `custom-*` ids and persistent Nhost uuid ids) are served by the cloud storage API
-  {
-    const stored = await fetchStoredHoodieById(id).catch(() => null);
-    if (stored) return stored;
-  }
-
-  try {
-    const query = `
-      query GetProductById($id: uuid!) {
-        products_by_pk(id: $id) {
-          ${BASIC_PRODUCT_FIELDS}
-        }
-      }
-    `;
-
-    const data = await graphqlRequest<{ products_by_pk: BoutiqueProduct | null }>(
-      query,
-      { id },
-      accessToken
-    );
-    return data.products_by_pk ?? WAVIE_HOODIES.find((item) => item.id === id) ?? null;
-  } catch {
-    return WAVIE_HOODIES.find((item) => item.id === id) ?? null;
-  }
+  return fetchStoredHoodieById(id);
 }
 
 export async function createNhostProduct(

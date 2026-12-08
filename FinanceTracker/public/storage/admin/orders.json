@@ -1,1 +1,92 @@
-[]
+[
+  {
+    "id": "ORD-642946-855",
+    "userId": "usr-other-200",
+    "idempotencyKey": "idem-test-1796676642910",
+    "customerEmail": "other@wavie.store",
+    "customerName": "other",
+    "items": [
+      {
+        "id": "custom-1796676632089",
+        "title": "Order Integrity Hoodie",
+        "image": "/storage/hoodies/custom-1796676632089/hoodie.png",
+        "size": "L",
+        "quantity": 2,
+        "price": 50,
+        "creatorId": "usr-regular-100",
+        "creatorUsername": "regular",
+        "creatorName": "Wavie Creator",
+        "royaltyPercent": 10
+      }
+    ],
+    "total": 112,
+    "shippingCost": 12,
+    "discountAmount": 0,
+    "couponId": null,
+    "couponCode": null,
+    "giftName": null,
+    "status": "Pending",
+    "paymentStatus": "Unpaid",
+    "createdAt": "2026-12-07T20:50:42.946Z"
+  },
+  {
+    "id": "ORD-281844-487",
+    "userId": "usr-other-200",
+    "idempotencyKey": "idem-test-1796676281816",
+    "customerEmail": "other@wavie.store",
+    "customerName": "other",
+    "items": [
+      {
+        "id": "custom-1796676272792",
+        "title": "Order Integrity Hoodie",
+        "image": "/storage/hoodies/custom-1796676272792/hoodie.png",
+        "size": "L",
+        "quantity": 2,
+        "price": 50,
+        "creatorId": "usr-regular-100",
+        "creatorUsername": "regular",
+        "creatorName": "Wavie Creator",
+        "royaltyPercent": 10
+      }
+    ],
+    "total": 112,
+    "shippingCost": 12,
+    "discountAmount": 0,
+    "couponId": null,
+    "couponCode": null,
+    "giftName": null,
+    "status": "Pending",
+    "paymentStatus": "Unpaid",
+    "createdAt": "2026-12-07T20:44:41.844Z"
+  },
+  {
+    "id": "ORD-808179-851",
+    "userId": "usr-other-200",
+    "idempotencyKey": "idem-test-1796675808135",
+    "customerEmail": "other@wavie.store",
+    "customerName": "other",
+    "items": [
+      {
+        "id": "custom-1796675802598",
+        "title": "Order Integrity Hoodie",
+        "image": "/storage/hoodies/custom-1796675802598/hoodie.png",
+        "size": "L",
+        "quantity": 2,
+        "price": 50,
+        "creatorId": "usr-regular-100",
+        "creatorUsername": "regular",
+        "creatorName": "Wavie Creator",
+        "royaltyPercent": 10
+      }
+    ],
+    "total": 112,
+    "shippingCost": 12,
+    "discountAmount": 0,
+    "couponId": null,
+    "couponCode": null,
+    "giftName": null,
+    "status": "Pending",
+    "paymentStatus": "Unpaid",
+    "createdAt": "2026-12-07T20:36:48.179Z"
+  }
+]

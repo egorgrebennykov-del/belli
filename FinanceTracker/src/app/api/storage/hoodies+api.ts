@@ -45,6 +45,12 @@ export async function GET(request: Request) {
           { headers: CORS_HEADERS }
         );
       }
+      if (!dbSingle.missingTable) {
+        return Response.json(
+          { error: `Could not load hoodie from database: ${dbSingle.error}` },
+          { status: 502, headers: CORS_HEADERS }
+        );
+      }
     } else if (!singleId) {
       const dbList = await nhostListProducts(bearer);
       if (dbList.ok) {
@@ -53,6 +59,12 @@ export async function GET(request: Request) {
           image: resolveOriginUrl(p.image, origin),
         }));
         return Response.json({ products, storage: 'nhost-postgres' }, { headers: CORS_HEADERS });
+      }
+      if (!dbList.missingTable) {
+        return Response.json(
+          { error: `Could not load hoodies from database: ${dbList.error}` },
+          { status: 502, headers: CORS_HEADERS }
+        );
       }
     }
 
@@ -216,6 +228,12 @@ export async function PATCH(request: Request) {
 
     // Try Nhost PostgreSQL first
     const dbExisting = isUuid(id) ? await nhostGetProductById(id, bearer) : null;
+    if (dbExisting && !dbExisting.ok && !dbExisting.missingTable) {
+      return Response.json(
+        { error: `Could not load hoodie from database: ${dbExisting.error}` },
+        { status: 502, headers: CORS_HEADERS }
+      );
+    }
     if (dbExisting?.ok) {
       const existing = dbExisting.data.products_by_pk;
       if (!existing) {
@@ -329,6 +347,12 @@ export async function DELETE(request: Request) {
 
     // Try Nhost PostgreSQL first
     const dbExisting = isUuid(id) ? await nhostGetProductById(id, bearer) : null;
+    if (dbExisting && !dbExisting.ok && !dbExisting.missingTable) {
+      return Response.json(
+        { error: `Could not load hoodie from database: ${dbExisting.error}` },
+        { status: 502, headers: CORS_HEADERS }
+      );
+    }
     if (dbExisting?.ok) {
       const existing = dbExisting.data.products_by_pk;
       if (!existing) {

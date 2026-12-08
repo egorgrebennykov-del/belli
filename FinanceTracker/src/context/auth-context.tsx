@@ -6,6 +6,7 @@ import {
   nhostSignIn,
   nhostSignOut,
   nhostSignUp,
+  nhostUpdateDisplayName,
   NhostSession,
   NhostUser,
   UserRole,
@@ -56,6 +57,7 @@ interface AuthContextValue {
     password: string;
   }) => Promise<{ verificationRequired: boolean }>;
   logout: () => Promise<void>;
+  updateDisplayName: (displayName: string) => Promise<void>;
   updateAvatar: (uri: string) => Promise<void>;
   toggleBiometrics: (enabled: boolean) => Promise<boolean>;
   authenticateWithBiometrics: () => Promise<boolean>;
@@ -177,6 +179,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateDisplayName = async (displayName: string) => {
+    if (!session) {
+      throw new Error('You must be signed in to update your profile.');
+    }
+
+    const cleanDisplayName = displayName.trim();
+    if (!cleanDisplayName) {
+      throw new Error('Please enter your name.');
+    }
+
+    await nhostUpdateDisplayName(session.accessToken, cleanDisplayName);
+    await persistSession({
+      ...session,
+      user: { ...session.user, displayName: cleanDisplayName },
+    });
+  };
+
   const updateAvatar = async (uri: string) => {
     if (!session) return;
     const updated: NhostSession = {
@@ -232,6 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         register,
         logout,
+        updateDisplayName,
         updateAvatar,
         toggleBiometrics,
         authenticateWithBiometrics,

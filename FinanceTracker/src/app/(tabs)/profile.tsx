@@ -6,7 +6,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Href, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BelliButton } from '@/components/belli-ui';
+import { BelliButton, BelliInput } from '@/components/belli-ui';
 import { useAuth } from '@/context/auth-context';
 import { useBag } from '@/context/bag-context';
 import { UserRole } from '@/services/nhost';
@@ -37,10 +37,15 @@ export default function ProfileScreen() {
     biometricsAvailable,
     toggleBiometrics,
     logout,
+    updateDisplayName,
     updateAvatar,
   } = useAuth();
   const { favoriteIds, bagCount } = useBag();
   const [updatingPhoto, setUpdatingPhoto] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [draftDisplayName, setDraftDisplayName] = useState(user?.displayName ?? '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   const { data: wallet } = useQuery({
     queryKey: ['creator-wallet', user?.id, user?.email],
@@ -141,6 +146,25 @@ export default function ProfileScreen() {
     ]);
   };
 
+  const handleSaveProfile = async () => {
+    const cleanName = draftDisplayName.trim();
+    if (!cleanName) {
+      setProfileError('Please enter your name.');
+      return;
+    }
+
+    setSavingProfile(true);
+    setProfileError(null);
+    try {
+      await updateDisplayName(cleanName);
+      setEditingProfile(false);
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Could not update your profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
@@ -178,9 +202,59 @@ export default function ProfileScreen() {
             </Text>
           </Pressable>
 
-          <Text style={[typography.screenTitle, { color: colors.text }]}>
-            {user?.displayName || 'Wavie Member'}
-          </Text>
+          <View style={{ width: '100%', gap: spacing.sm }}>
+            {editingProfile ? (
+              <>
+                <BelliInput
+                  label="Full Name"
+                  value={draftDisplayName}
+                  onChangeText={setDraftDisplayName}
+                  autoCapitalize="words"
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveProfile}
+                  editable={!savingProfile}
+                />
+                {profileError ? (
+                  <Text style={[typography.caption, { color: colors.danger }]}>{profileError}</Text>
+                ) : null}
+                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                  <BelliButton
+                    title="Cancel"
+                    variant="secondary"
+                    disabled={savingProfile}
+                    onPress={() => {
+                      setDraftDisplayName(user?.displayName ?? '');
+                      setProfileError(null);
+                      setEditingProfile(false);
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                  <BelliButton
+                    title="Save"
+                    loading={savingProfile}
+                    onPress={handleSaveProfile}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </>
+            ) : (
+              <>
+                <Text style={[typography.screenTitle, { color: colors.text, textAlign: 'center' }]}>
+                  {user?.displayName || 'Wavie Member'}
+                </Text>
+                <BelliButton
+                  title="Edit Profile"
+                  variant="secondary"
+                  onPress={() => {
+                    setDraftDisplayName(user?.displayName ?? '');
+                    setProfileError(null);
+                    setEditingProfile(true);
+                  }}
+                  style={{ alignSelf: 'center', minHeight: 40 }}
+                />
+              </>
+            )}
+          </View>
           <Text selectable style={[typography.body, { color: colors.textSecondary }]}>
             {user?.email}
           </Text>

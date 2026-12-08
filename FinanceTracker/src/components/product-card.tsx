@@ -11,10 +11,12 @@ export function ProductCard({
   product,
   isFavorite,
   onToggleFavorite,
+  onAddToBag,
 }: {
   product: BoutiqueProduct;
   isFavorite: boolean;
   onToggleFavorite: (id: string) => void;
+  onAddToBag: (product: BoutiqueProduct, size: string) => void;
 }) {
   const colors = useBelliColors();
   const router = useRouter();
@@ -53,32 +55,6 @@ export function ProductCard({
             contentFit="contain"
             transition={200}
           />
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              if (process.env.EXPO_OS === 'ios') {
-                Haptics.selectionAsync().catch(() => {});
-              }
-              onToggleFavorite(product.id);
-            }}
-            hitSlop={10}
-            style={{
-              position: 'absolute',
-              top: spacing.sm,
-              right: spacing.sm,
-              width: 34,
-              height: 34,
-              borderRadius: radius.pill,
-              backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.border,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
-            <Text style={{ fontSize: 16, color: isFavorite ? colors.accent : colors.textMuted }}>
-              {isFavorite ? '♥' : '♡'}
-            </Text>
-          </Pressable>
           {product.royalty_percent ? (
             <View
               style={{
@@ -134,6 +110,74 @@ export function ProductCard({
             <Text style={[typography.caption, { color: colors.textSecondary }]}>
               {product.sales_count ? `${product.sales_count} sold` : `★ ${Number(product.rating).toFixed(1)}`}
             </Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xs }}>
+            <Pressable
+              onPress={(event) => {
+                event.stopPropagation();
+                if (process.env.EXPO_OS === 'ios') {
+                  Haptics.selectionAsync().catch(() => {});
+                }
+                onToggleFavorite(product.id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isFavorite
+                  ? `Remove ${product.title} from favorites`
+                  : `Add ${product.title} to favorites`
+              }
+              style={{
+                minWidth: 42,
+                minHeight: 40,
+                borderRadius: radius.pill,
+                borderWidth: 1,
+                borderColor: isFavorite ? colors.accent : colors.border,
+                backgroundColor: isFavorite ? colors.accentTint : colors.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+              <Text style={{ fontSize: 17, color: isFavorite ? colors.accent : colors.textMuted }}>
+                {isFavorite ? '♥' : '♡'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={(event) => {
+                event.stopPropagation();
+                if (process.env.EXPO_OS === 'ios') {
+                  Haptics.selectionAsync().catch(() => {});
+                }
+                const size =
+                  product.selected_size && product.selected_size !== 'ALL'
+                    ? product.selected_size
+                    : 'M';
+                onAddToBag(product, size);
+              }}
+              disabled={product.stock <= 0}
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${product.title} to bag, size ${
+                product.selected_size && product.selected_size !== 'ALL'
+                  ? product.selected_size
+                  : 'M'
+              }`}
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: 40,
+                borderRadius: radius.pill,
+                backgroundColor: colors.accent,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: product.stock <= 0 ? 0.5 : pressed ? 0.82 : 1,
+              })}>
+              <Text style={[typography.caption, { color: colors.onAccent, fontWeight: '700' }]}>
+                {product.stock <= 0
+                  ? 'Sold out'
+                  : `Add · ${
+                      product.selected_size && product.selected_size !== 'ALL'
+                        ? product.selected_size
+                        : 'M'
+                    }`}
+              </Text>
+            </Pressable>
           </View>
         </View>
       </Pressable>
