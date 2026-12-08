@@ -1767,6 +1767,27 @@ export default function CustomHoodieStudioScreen() {
                     }}>
                     <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>✕</Text>
                   </Pressable>
+
+                  {/* Top-Left ✓ Confirm Handle (finish editing / deselect) */}
+                  <Pressable
+                    onPress={() => setSelectedLayerId(null)}
+                    accessibilityLabel="Done editing"
+                    hitSlop={8}
+                    style={{
+                      position: 'absolute',
+                      top: -12,
+                      left: -12,
+                      width: 24,
+                      height: 24,
+                      borderRadius: 12,
+                      backgroundColor: '#22C55E',
+                      borderWidth: 2,
+                      borderColor: '#FAF7F2',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900' }}>✓</Text>
+                  </Pressable>
                 </View>
               );
             })()
