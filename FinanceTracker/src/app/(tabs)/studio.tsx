@@ -1008,11 +1008,25 @@ export default function CustomHoodieStudioScreen() {
       if (mode === 'bag') {
         addToBag(product, selectedSize);
         setPublishNotice(`"${product.title}" saved and added to your bag!`);
+        router.push({
+          pathname: '/success',
+          params: { kind: 'bag', title: product.title, productId: product.id, size: selectedSize },
+        });
       } else {
         const earnedEach = ((Number(product.price) * royaltyPercent) / 100).toFixed(2);
         setPublishNotice(
           `Published "${product.title}" to Marketplace! You earn +${earnedEach} € (${royaltyPercent}%) per sale.`
         );
+        router.push({
+          pathname: '/success',
+          params: {
+            kind: 'published',
+            title: product.title,
+            productId: product.id,
+            earned: earnedEach,
+            royalty: String(royaltyPercent),
+          },
+        });
       }
     },
     onError: (err) => {

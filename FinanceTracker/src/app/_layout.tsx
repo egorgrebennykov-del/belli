@@ -75,6 +75,10 @@ function RootNavigator() {
             name="product/edit/[id]"
             options={{ title: 'Edit Piece', presentation: 'modal' }}
           />
+          <Stack.Screen
+            name="success"
+            options={{ headerShown: false, presentation: 'fullScreenModal', animation: 'fade' }}
+          />
         </Stack.Protected>
 
         <Stack.Protected guard={isAuthenticated && isPrivileged}>

@@ -242,7 +242,10 @@ export default function ProductDetailsScreen() {
             disabled={product.stock <= 0}
             onPress={() => {
               addToBag(product, selectedSize);
-              Alert.alert('Added to Bag ✦', `${product.title} (${selectedSize}) is in your bag.`);
+              router.push({
+                pathname: '/success',
+                params: { kind: 'bag', title: product.title, productId: product.id, size: selectedSize },
+              });
             }}
           />
 
